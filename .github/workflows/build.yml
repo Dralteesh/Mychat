@@ -37,6 +37,10 @@ jobs:
           for f in android/app/build.gradle android/app/build.gradle.kts; do
             [ -f "$f" ] && sed -i -E 's/minSdk(Version)?( =)? ?flutter\.minSdkVersion/minSdk\1\2 24/' "$f"
           done
+          # تقليل ذاكرة Gradle/Kotlin كي لا يقتل النظام العملية (نفاد الذاكرة على الـ runner)
+          sed -i '/^org.gradle.jvmargs/d;/^kotlin.daemon.jvmargs/d' android/gradle.properties
+          echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g" >> android/gradle.properties
+          echo "kotlin.daemon.jvmargs=-Xmx2g" >> android/gradle.properties
 
       # Firebase اختياري: أضف السر GOOGLE_SERVICES_JSON (محتوى google-services.json بصيغة base64).
       # بدونه يُبنى التطبيق بوضع محلي فقط.
