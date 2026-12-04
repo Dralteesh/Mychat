@@ -36,7 +36,8 @@ dependencies:
 
   # الاتصال القريب والمكالمات
   nearby_connections: ^4.2.0
-  flutter_webrtc: ^0.11.6
+  # flutter_webrtc: معطّل مؤقتًا — الإصدار 0.11.x يستخدم Registrar المحذوف من Flutter الحديث.
+  # غير مستخدم في الكود بعد؛ فعّله بإصدار أحدث عند تنفيذ المكالمات.
   connectivity_plus: ^6.0.5
 
   # التشفير (libsodium)
