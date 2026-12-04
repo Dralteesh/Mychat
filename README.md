@@ -1,0 +1,36 @@
+# MyChat
+
+تطبيق مراسلة Android/iOS offline-first: الإنترنت عند توفره، والاتصال القريب (Bluetooth/Wi-Fi Direct) مع Mesh بسيط عند غيابه.
+
+## التشغيل
+```bash
+cp .env.example .env          # عبّئ قيم TURN محليًا
+flutter create . --org app.mychat --project-name mychat   # يولّد android/ و ios/ (مرة واحدة)
+flutter pub get
+dart run build_runner build --delete-conflicting-outputs
+flutterfire configure         # ينشئ lib/firebase_options.dart (غير مرفوع)
+flutter run
+```
+
+## الوثائق
+`docs/firestore_schema.md` · `docs/local_db_schema.md` · `docs/mesh_protocol.md` · `docs/roadmap.md`
+
+## ملاحظات
+- أذونات Android 13+ وiOS تُضاف في المرحلة 6 (الاتصال القريب) و7 (المكالمات).
+- الاتصال القريب Android-إلى-Android في الإصدار الأول (Nearby Connections لا تدعم iOS).
+
+## البناء التلقائي
+كل دفع إلى `main` يشغّل `.github/workflows/build.yml` ويبني APK تجريبيًا. تجده في GitHub: Actions ← آخر تشغيل ← Artifacts ← `mychat-debug-apk`.
+
+## إعداد Firebase (مرة واحدة)
+بدون ملفات Firebase يعمل التطبيق في وضع محلي فقط (لا يسقط). لتفعيله: ضع `android/app/google-services.json` و`ios/Runner/GoogleService-Info.plist` (غير مرفوعين إلى git). يُطبَّق Gradle plugin الخاص بـgoogle-services في المرحلة 2 مع OTP.
+
+## الهوية (المرحلة 2)
+- التدفق: ترحيب ← رقم الهاتف ← رمز OTP ← الملف الشخصي ← التطبيق. التفاصيل في `docs/identity.md`.
+- بدون إعداد Firebase: بعد الترحيب يعمل التطبيق محليًا دون تسجيل دخول.
+- لبناء CI مع Firebase: أضف سر GitHub باسم `GOOGLE_SERVICES_JSON` (محتوى `google-services.json` بصيغة base64). السكربت `tool/apply_google_services.py` يطبّق الـplugin.
+- في وحدة تحكم Firebase: فعّل Phone من Authentication، وأضف أرقام اختبار وبصمات SHA-1/SHA-256 للتطوير.
+
+## المحادثات (المرحلة 3)
+- قائمة محادثات، شاشة دردشة، محادثة جديدة برقم الهاتف. التفاصيل في `docs/sync.md`.
+- فهارس Firestore: لا يلزم فهرس مركّب لهذه المرحلة (الاستعلامات دون ترتيب مركّب).

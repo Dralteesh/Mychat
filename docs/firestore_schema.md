@@ -1,0 +1,62 @@
+# مخطط Firestore
+
+مبدأ عام: الخادم لا يرى محتوى الرسائل. كل حقل محتوى مشفّر (E2EE) والمفاتيح الخاصة لا تغادر الجهاز.
+
+## `users/{uid}`
+| الحقل | النوع | ملاحظة |
+|---|---|---|
+| displayName | string | |
+| phone | string | بصيغة E.164 |
+| photoUrl | string? | |
+| about | string | |
+| publicKey | string | base64، مفتاح الهوية العام |
+| lastSeen | timestamp? | |
+| createdAt | timestamp | |
+
+### `users/{uid}/devices/{deviceId}`
+`fcmToken`, `platform`, `updatedAt`. يُحدَّث عند تجديد الرمز.
+
+## `conversations/{conversationId}`
+| الحقل | النوع | ملاحظة |
+|---|---|---|
+| kind | `direct` \| `group` | |
+| memberIds | array<string> | للاستعلام والقواعد |
+| title, photoUrl | string? | للمجموعات |
+| adminIds | array<string> | للمجموعات |
+| lastMessage | map | `{id, senderId, type, createdAt}` بلا نص صريح |
+| updatedAt | timestamp | للترتيب |
+
+المحادثة الفردية: المعرّف = `uidA_uidB` مرتبين أبجديًا.
+
+### `conversations/{id}/messages/{messageId}`
+`messageId` = UUID العميل (يمنع التكرار تلقائيًا).
+| الحقل | النوع | ملاحظة |
+|---|---|---|
+| senderId | string | |
+| type | text/image/video/audio/file/location | |
+| ciphertext | string | base64، النص أو بيانات الإرفاق مشفّرة |
+| nonce | string | |
+| keyEnvelopes | map<uid, string> | مفتاح الرسالة مشفّر لكل عضو (للمجموعات، المرحلة 5). الفردية لا تستخدمه |
+| replyToId | string? | |
+| createdAt | timestamp | من العميل (للترتيب المحلي) |
+| serverTime | timestamp | `FieldValue.serverTimestamp()` |
+| deliveredTo | map<uid, timestamp> | |
+| readBy | map<uid, timestamp> | |
+| transport | internet \| nearby \| mesh | |
+
+## `calls/{callId}` (Signaling لـWebRTC)
+`callerId`, `calleeId`, `type` (audio/video), `state` (ringing/accepted/ended/rejected/missed), `offer`, `answer` (SDP)، `createdAt`.
+- `calls/{id}/callerCandidates/*` و`calleeCandidates/*`: ICE candidates. تُحذف عند الانتهاء.
+
+## Storage
+`attachments/{conversationId}/{messageId}/{attachmentId}`: ملف مشفّر بمفتاح عشوائي؛ المفتاح داخل الرسالة المشفّرة.
+`avatars/{uid}.jpg`: عام القراءة للمصادقين.
+
+## فهارس مطلوبة
+- `conversations`: `memberIds` (array-contains) + `updatedAt` (desc).
+- `messages`: `createdAt` (asc) داخل المجموعة الفرعية.
+
+## المحادثة الفردية (المرحلة 3)
+- التشفير: `crypto_box` بين المفتاح الخاص للمرسل والعام للمستلم؛ `nonce` عشوائي لكل رسالة. المرسل يحفظ النص الصريح محليًا.
+- الإرسال: يُنشأ/يُدمج مستند المحادثة أولًا (القواعد تطلبه)، ثم تُنشأ الرسالة بـ`set` مرة واحدة. إعادة المحاولة تتحقق من وجودها (القواعد ترفض تعديل غير deliveredTo/readBy).
+- `deliveredTo`/`readBy`: `{uid: timestamp}`، تكتبهما أجهزة المستلمين فقط عبر `ack`.

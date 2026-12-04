@@ -1,0 +1,69 @@
+{
+  "@@locale": "en",
+  "appName": "MyChat",
+  "chats": "Chats",
+  "settings": "Settings",
+  "connection": "Connection",
+  "onboarding": "Welcome",
+  "login": "Sign in",
+  "profile": "Profile",
+  "language": "Language",
+  "languageSystem": "System default",
+  "theme": "Theme",
+  "themeSystem": "System",
+  "themeLight": "Light",
+  "themeDark": "Dark",
+  "connOnline": "Online",
+  "connNearby": "Connected nearby",
+  "connOffline": "Offline",
+  "comingSoon": "Coming soon",
+  "onboardingTitle": "Chat with or without internet",
+  "onboardingBody": "Your messages are end-to-end encrypted and saved on your device first.",
+  "getStarted": "Get started",
+  "phoneLabel": "Phone number",
+  "phoneHelper": "Include the country code, e.g. +9665XXXXXXXX",
+  "sendCode": "Send code",
+  "codeLabel": "Verification code",
+  "codeSentTo": "Code sent to {phone}",
+  "@codeSentTo": {
+    "placeholders": {
+      "phone": {
+        "type": "String"
+      }
+    }
+  },
+  "verify": "Verify",
+  "resendCode": "Resend code",
+  "resendIn": "Resend in {seconds}s",
+  "@resendIn": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "changeNumber": "Change number",
+  "errInvalidPhone": "Enter a valid number with the country code.",
+  "errInvalidCode": "The code must be 6 digits.",
+  "errCodeExpired": "The code expired. Request a new one.",
+  "errTooMany": "Too many attempts. Try again later.",
+  "errNetwork": "No connection. Check your internet and try again.",
+  "errUnavailable": "Sign-in isn't set up in this build.",
+  "errUnknown": "Something went wrong. Try again.",
+  "profileIntro": "Tell people who you are",
+  "nameLabel": "Name",
+  "aboutLabel": "About",
+  "errInvalidName": "Name must be 2 to 40 characters.",
+  "errSaveFailed": "Couldn't save. Check your connection and try again.",
+  "save": "Save",
+  "newChat": "New chat",
+  "startChat": "Start chat",
+  "noChats": "No chats yet. Tap the button to start one.",
+  "noMessages": "No messages yet. Say hello!",
+  "messageHint": "Message",
+  "send": "Send",
+  "cannotDecrypt": "Couldn't decrypt this message",
+  "tapToRetry": "Failed to send. Tap to retry",
+  "errUserNotFound": "This number isn't registered on MyChat.",
+  "errChatWithSelf": "That's your own number."
+}

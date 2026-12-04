@@ -1,0 +1,196 @@
+import 'dart:async';
+
+import 'package:mychat/domain/entities/conversation.dart';
+import 'package:mychat/domain/entities/message.dart';
+import 'package:mychat/domain/entities/message_status.dart';
+import 'package:mychat/domain/entities/user.dart';
+import 'package:mychat/domain/repositories/chat_local_store.dart';
+import 'package:mychat/domain/repositories/remote_chat_gateway.dart';
+import 'package:mychat/domain/repositories/user_directory.dart';
+import 'package:mychat/services/crypto/message_cipher.dart';
+
+/// تخزين في الذاكرة يحاكي سلوك DriftChatLocalStore.
+class FakeChatLocalStore implements ChatLocalStore {
+  final messages = <String, Message>{};
+  final convs = <String, _Conv>{};
+  final users = <String, AppUser>{};
+
+  @override
+  Stream<List<Conversation>> watchConversations() => const Stream.empty();
+  @override
+  Stream<List<Message>> watchMessages(String conversationId) => const Stream.empty();
+  @override
+  Stream<AppUser?> watchUser(String uid) => const Stream.empty();
+
+  Conversation? _toConv(_Conv c) => Conversation(
+        id: c.id,
+        kind: c.kind,
+        memberIds: c.members,
+        lastMessage: c.lastId == null ? null : messages[c.lastId],
+        unreadCount: c.unread,
+      );
+
+  @override
+  Future<Conversation?> getConversation(String id) async => convs[id] == null ? null : _toConv(convs[id]!);
+
+  @override
+  Future<void> upsertConversation({
+    required String id,
+    required ConversationKind kind,
+    required List<String> memberIds,
+    String? title,
+  }) async {
+    convs.putIfAbsent(id, () => _Conv(id, kind, memberIds));
+  }
+
+  @override
+  Future<AppUser?> getUser(String uid) async => users[uid];
+
+  @override
+  Future<void> upsertUser(AppUser user) async => users[user.uid] = user;
+
+  @override
+  Future<Message?> getMessage(String id) async => messages[id];
+
+  @override
+  Future<bool> insertMessageIfAbsent(Message m, {required bool incoming}) async {
+    if (messages.containsKey(m.id)) return false;
+    messages[m.id] = m;
+    final c = convs[m.conversationId];
+    if (c != null) {
+      final ms = m.createdAt.millisecondsSinceEpoch;
+      if (ms >= c.updatedAt) {
+        c.lastId = m.id;
+        c.updatedAt = ms;
+      }
+      if (incoming) c.unread++;
+    }
+    return true;
+  }
+
+  @override
+  Future<List<Message>> pendingOutbox() async =>
+      (messages.values.where((m) => m.status == MessageStatus.pending).toList()
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt)));
+
+  @override
+  Future<bool> transition(String id, MessageStatus next, {DateTime? at, bool resetRetries = false}) async {
+    final m = messages[id];
+    if (m == null || !m.status.canTransitionTo(next)) return false;
+    final t = at ?? DateTime.now();
+    messages[id] = m.copyWith(
+      status: next,
+      sentAt: next == MessageStatus.sent ? t : null,
+      deliveredAt: next == MessageStatus.delivered ? t : null,
+      readAt: next == MessageStatus.read ? t : null,
+      retryCount: resetRetries ? 0 : null,
+    );
+    return true;
+  }
+
+  @override
+  Future<int> bumpRetry(String id) async {
+    final m = messages[id];
+    if (m == null) return 0;
+    messages[id] = m.copyWith(retryCount: m.retryCount + 1);
+    return m.retryCount + 1;
+  }
+
+  @override
+  Future<List<String>> markIncomingRead(String conversationId, String myUid, DateTime at) async {
+    final ids = <String>[];
+    for (final m in messages.values.toList()) {
+      if (m.conversationId == conversationId && m.senderId != myUid && m.status != MessageStatus.read) {
+        messages[m.id] = m.copyWith(status: MessageStatus.read, readAt: at);
+        ids.add(m.id);
+      }
+    }
+    convs[conversationId]?.unread = 0;
+    return ids;
+  }
+}
+
+class _Conv {
+  _Conv(this.id, this.kind, this.members);
+  final String id;
+  final ConversationKind kind;
+  final List<String> members;
+  String? lastId;
+  int updatedAt = 0;
+  int unread = 0;
+}
+
+class FakeUserDirectory implements UserDirectory {
+  final byUid = <String, AppUser>{};
+  bool offline = false;
+
+  @override
+  Future<AppUser?> fetch(String uid) async {
+    if (offline) throw Exception('offline');
+    return byUid[uid];
+  }
+
+  @override
+  Future<AppUser?> findByPhone(String phoneE164) async {
+    if (offline) throw Exception('offline');
+    for (final u in byUid.values) {
+      if (u.phone == phoneE164) return u;
+    }
+    return null;
+  }
+}
+
+class FakeRemote implements RemoteChatGateway {
+  final sent = <RemoteMessage>[];
+  final acks = <({String conv, List<String> ids, String uid, bool read})>[];
+
+  /// يُرمى عند كل sendMessage ما دام غير null.
+  Object? sendError;
+
+  /// أخطاء بحسب معرّف المحادثة (لاختبار العزل بين المحادثات).
+  final errorByConversation = <String, Object>{};
+
+  final convController = StreamController<List<RemoteConversation>>.broadcast();
+  final msgControllers = <String, StreamController<List<RemoteMessage>>>{};
+
+  @override
+  Stream<List<RemoteConversation>> watchConversations(String uid) => convController.stream;
+
+  @override
+  Stream<List<RemoteMessage>> watchMessages(String conversationId) =>
+      (msgControllers[conversationId] ??= StreamController<List<RemoteMessage>>.broadcast()).stream;
+
+  @override
+  Future<void> sendMessage(RemoteMessage m, {required List<String> memberIds}) async {
+    final e = errorByConversation[m.conversationId] ?? sendError;
+    if (e != null) throw e;
+    sent.add(m);
+  }
+
+  @override
+  Future<void> ack({
+    required String conversationId,
+    required List<String> messageIds,
+    required String uid,
+    required bool read,
+  }) async {
+    acks.add((conv: conversationId, ids: messageIds, uid: uid, read: read));
+  }
+}
+
+/// تشفير وهمي قابل للعكس يتحقق من اتجاه المفاتيح مثل crypto_box.
+class FakeCipher implements MessageCipher {
+  FakeCipher(this.myKey);
+  final String myKey;
+
+  @override
+  Future<EncryptedPayload> encrypt({required String plaintext, required String recipientPublicKey}) async =>
+      EncryptedPayload(ciphertext: '$myKey->$recipientPublicKey|$plaintext', nonce: 'n');
+
+  @override
+  Future<String> decrypt({required EncryptedPayload payload, required String senderPublicKey}) async {
+    final prefix = '$senderPublicKey->$myKey|';
+    if (!payload.ciphertext.startsWith(prefix)) throw Exception('bad key');
+    return payload.ciphertext.substring(prefix.length);
+  }
+}

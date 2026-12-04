@@ -1,0 +1,45 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isMember(conv) { return signedIn() && request.auth.uid in conv.memberIds; }
+
+    // ملف المستخدم: الهاتف يطابق رقم المصادقة، والمفتاح العام موجود.
+    function validProfile(d) {
+      return d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
+          && d.publicKey is string && d.publicKey.size() > 0
+          && d.phone == request.auth.token.phone_number;
+    }
+
+    match /users/{uid} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && request.auth.uid == uid && validProfile(request.resource.data);
+      allow delete: if false;
+      match /devices/{id} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    match /conversations/{cid} {
+      allow read: if isMember(resource.data);
+      allow create: if isMember(request.resource.data);
+      allow update: if isMember(resource.data);
+
+      match /messages/{mid} {
+        allow read: if isMember(get(/databases/$(database)/documents/conversations/$(cid)).data);
+        allow create: if isMember(get(/databases/$(database)/documents/conversations/$(cid)).data)
+                      && request.resource.data.senderId == request.auth.uid;
+        allow update: if isMember(get(/databases/$(database)/documents/conversations/$(cid)).data)
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredTo', 'readBy']);
+        allow delete: if false;
+      }
+    }
+
+    match /calls/{callId} {
+      allow read, write: if signedIn()
+        && (request.auth.uid in [resource.data.callerId, resource.data.calleeId]
+            || request.resource.data.callerId == request.auth.uid);
+      match /{side}/{doc} { allow read, write: if signedIn(); }
+    }
+  }
+}
