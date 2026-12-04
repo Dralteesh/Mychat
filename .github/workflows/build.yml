@@ -37,10 +37,35 @@ jobs:
           for f in android/app/build.gradle android/app/build.gradle.kts; do
             [ -f "$f" ] && sed -i -E 's/minSdk(Version)?( =)? ?flutter\.minSdkVersion/minSdk\1\2 24/' "$f"
           done
-          # تقليل ذاكرة Gradle/Kotlin كي لا يقتل النظام العملية (نفاد الذاكرة على الـ runner)
-          sed -i '/^org.gradle.jvmargs/d;/^kotlin.daemon.jvmargs/d' android/gradle.properties
-          echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=1g" >> android/gradle.properties
-          echo "kotlin.daemon.jvmargs=-Xmx2g" >> android/gradle.properties
+          # بعض الإضافات مبنية على compileSdk أقدم من 36 بينما flutter_plugin_android_lifecycle يتطلب 36 فأكثر،
+          # فنرفع compileSdk لكل مكتبات أندرويد الفرعية.
+          if [ -f android/build.gradle.kts ] && ! grep -q "mychat-compilesdk" android/build.gradle.kts; then
+            {
+              cat <<'EOF'
+          // mychat-compilesdk
+          subprojects {
+              afterEvaluate {
+                  if (plugins.hasPlugin("com.android.library")) {
+                      val ext = extensions.findByName("android")
+                      if (ext != null) {
+                          try {
+                              val m = ext.javaClass.methods.firstOrNull { it.name == "setCompileSdk" && it.parameterCount == 1 }
+                              if (m != null) {
+                                  m.invoke(ext, 36)
+                              } else {
+                                  ext.javaClass.getMethod("compileSdkVersion", Int::class.javaPrimitiveType).invoke(ext, 36)
+                              }
+                          } catch (e: Exception) {
+                              println("compileSdk override failed for ${project.name}: $e")
+                          }
+                      }
+                  }
+              }
+          }
+          EOF
+              cat android/build.gradle.kts
+            } > android/build.gradle.kts.new && mv android/build.gradle.kts.new android/build.gradle.kts
+          fi
 
       # Firebase اختياري: أضف السر GOOGLE_SERVICES_JSON (محتوى google-services.json بصيغة base64).
       # بدونه يُبنى التطبيق بوضع محلي فقط.
