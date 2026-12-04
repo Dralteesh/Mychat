@@ -1,3 +1,4 @@
+import '../entities/attachment.dart';
 import '../entities/conversation.dart';
 import '../entities/message.dart';
 import '../entities/message_status.dart';
@@ -24,8 +25,11 @@ abstract class ChatLocalStore {
 
   Future<Message?> getMessage(String id);
 
-  /// يُدرج الرسالة إن لم تكن موجودة ويحدّث آخر رسالة وغير المقروء. يعيد true عند الإدراج.
+  /// يُدرج الرسالة ومرفقاتها إن لم تكن موجودة ويحدّث آخر رسالة وغير المقروء. يعيد true عند الإدراج.
   Future<bool> insertMessageIfAbsent(Message message, {required bool incoming});
+
+  /// يحدّث حقول مرفق موجود (المسار المحلي بعد التنزيل، أو المسار البعيد والمفتاح بعد الرفع).
+  Future<void> updateAttachment(String id, {String? localPath, String? remoteUrl, String? fileKey});
 
   /// الرسائل pending مرتبة من الأقدم.
   Future<List<Message>> pendingOutbox();

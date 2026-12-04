@@ -2,6 +2,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mychat/data/local/database.dart';
 import 'package:mychat/data/local/drift_chat_local_store.dart';
+import 'package:mychat/domain/entities/attachment.dart';
 import 'package:mychat/domain/entities/conversation.dart';
 import 'package:mychat/domain/entities/message.dart';
 import 'package:mychat/domain/entities/message_status.dart';
@@ -103,5 +104,96 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 50));
     await store.transition('m1', MessageStatus.sent);
     await expectation;
+  });
+  Message mediaMsg(String id, int minute, List<Attachment> atts, {MessageType type = MessageType.image}) => Message(
+        id: id,
+        conversationId: 'a_b',
+        senderId: 'me',
+        type: type,
+        createdAt: DateTime(2026, 1, 1, 10, minute),
+        body: '',
+        attachments: atts,
+      );
+
+  group('المرفقات', () {
+    test('تُحفظ مع الرسالة وتُقرأ بكل حقولها عبر getMessage وpendingOutbox', () async {
+      await store.insertMessageIfAbsent(
+        mediaMsg('m1', 1, const [
+          Attachment(
+            id: 'a1',
+            messageId: 'm1',
+            type: MessageType.file,
+            localPath: '/media/x.pdf',
+            mimeType: 'application/pdf',
+            sizeBytes: 99,
+            fileName: 'تقرير.pdf',
+          ),
+        ], type: MessageType.file),
+        incoming: false,
+      );
+      final a = (await store.getMessage('m1'))!.attachments.single;
+      expect(a.fileName, 'تقرير.pdf');
+      expect(a.localPath, '/media/x.pdf');
+      expect(a.sizeBytes, 99);
+      expect((await store.pendingOutbox()).single.attachments.single.id, 'a1');
+    });
+
+    test('الموقع: الإحداثيات تُحفظ كما هي', () async {
+      await store.insertMessageIfAbsent(
+        mediaMsg('m2', 1, const [Attachment(id: 'l1', messageId: 'm2', type: MessageType.location, latitude: 24.7136, longitude: 46.6753)],
+            type: MessageType.location),
+        incoming: false,
+      );
+      final a = (await store.getMessage('m2'))!.attachments.single;
+      expect(a.latitude, 24.7136);
+      expect(a.longitude, 46.6753);
+    });
+
+    test('updateAttachment يحدّث الحقول المعطاة فقط', () async {
+      await store.insertMessageIfAbsent(
+        mediaMsg('m3', 1, const [Attachment(id: 'a3', messageId: 'm3', type: MessageType.image, localPath: '/p.jpg')]),
+        incoming: false,
+      );
+      await store.updateAttachment('a3', remoteUrl: 'attachments/a_b/m3/a3', fileKey: 'KEY');
+      var a = (await store.getMessage('m3'))!.attachments.single;
+      expect(a.localPath, '/p.jpg');
+      expect(a.remoteUrl, 'attachments/a_b/m3/a3');
+      expect(a.fileKey, 'KEY');
+
+      await store.updateAttachment('a3', localPath: '/q.jpg');
+      a = (await store.getMessage('m3'))!.attachments.single;
+      expect(a.localPath, '/q.jpg');
+      expect(a.fileKey, 'KEY');
+    });
+
+    test('إدراج الرسالة مرتين لا يكرّر المرفقات', () async {
+      final m = mediaMsg('m4', 1, const [Attachment(id: 'a4', messageId: 'm4', type: MessageType.image)]);
+      await store.insertMessageIfAbsent(m, incoming: false);
+      expect(await store.insertMessageIfAbsent(m, incoming: false), isFalse);
+      expect((await store.getMessage('m4'))!.attachments, hasLength(1));
+    });
+
+    test('watchMessages: ترتيب زمني، رسالة بمرفقين، ورسالة بلا مرفقات، وتتحدث عند تغيّر المرفق', () async {
+      await store.insertMessageIfAbsent(msg('t1', 1), incoming: false);
+      await store.insertMessageIfAbsent(
+        mediaMsg('m5', 2, const [
+          Attachment(id: 'x1', messageId: 'm5', type: MessageType.image),
+          Attachment(id: 'x2', messageId: 'm5', type: MessageType.image),
+        ]),
+        incoming: false,
+      );
+      final first = await store.watchMessages('a_b').first;
+      expect(first.map((m) => m.id), ['t1', 'm5']);
+      expect(first[0].attachments, isEmpty);
+      expect(first[1].attachments.map((a) => a.id).toSet(), {'x1', 'x2'});
+
+      final expectation = expectLater(
+        store.watchMessages('a_b').map((l) => l.last.attachments.where((a) => a.id == 'x1').single.localPath),
+        emitsInOrder([null, '/done.jpg']),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await store.updateAttachment('x1', localPath: '/done.jpg');
+      await expectation;
+    });
   });
 }

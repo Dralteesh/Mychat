@@ -28,3 +28,16 @@
 ## قيود المنصات
 - iOS: لا تدعم Nearby Connections (Google). الاتصال القريب Android-إلى-Android في v1. بديل iOS: MultipeerConnectivity (مرحلة لاحقة).
 - Android 13+: `NEARBY_WIFI_DEVICES` و`BLUETOOTH_SCAN/ADVERTISE/CONNECT` بدل الموقع (`neverForLocation`)؛ الخدمة الأمامية `connectedDevice`.
+
+## التنفيذ (المرحلة 6، الدفعة الأولى)
+- `lib/services/mesh/`: `MeshEnvelope` (تسلسل/تحقق)، `MeshRouter` (منطق خالص)، `MeshStore` (+`InMemoryMeshStore`)، `MeshLink`، `EnvelopeSigner`، `MeshService`.
+- `lib/services/nearby/nearby_connections_link.dart`: النقل الفعلي فوق `nearby_connections` (لم يُجرَّب على جهاز).
+- مفتاح dedupe = `type:id` (الرسالة وACK لها يتشاركان `id`). التوقيع يغطي `v,type,id,from,to,ts,nonce,ciphertext` دون `ttl/hop` ليستطيع الوسيط إنقاصهما.
+- التحقق من التوقيع يسبق تسجيل المعرّف في seen، حتى لا يُحرق معرّف حقيقي بظرف مزوَّر.
+- التمرير: المستلم متصل ← إليه فقط؛ وإلا فيضان لكل الأقران عدا المصدر؛ وعند اتصال قرين جديد يُفرَّغ الطابور إليه.
+
+### خطوات الدمج المتبقية
+1. تنفيذ `EnvelopeSigner` بمفتاح Ed25519 (مفتاح الهوية الحالي X25519 لا يوقّع) ونشر مفتاح التحقق في `users/{uid}`.
+2. تنفيذ `MeshStore` على Drift (`seen_messages` و`mesh_relay_queue`؛ عمود `messageId` يحمل `dedupeKey`).
+3. في `SyncEngine`: عند غياب الإنترنت ووجود أقران، أرسل عبر `MeshRouter.send` (`transport = nearby/mesh`)، واربط `onMessageForMe` بفك التشفير + `insertMessageIfAbsent` وتحويل الحالة إلى delivered عند `onAck`.
+4. تغذية `nearbyPeerCount` من `NearbyConnectionsLink.peersChanged`، وأذونات Android 13+ والخدمة الأمامية.

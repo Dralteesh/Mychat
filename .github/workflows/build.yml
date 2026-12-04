@@ -67,6 +67,10 @@ jobs:
             } > android/build.gradle.kts.new && mv android/build.gradle.kts.new android/build.gradle.kts
           fi
 
+      # أذونات الوسائط (إنترنت، ميكروفون، موقع) تُضاف للمشروع المُولَّد.
+      - name: Apply permissions
+        run: python3 tool/apply_permissions.py
+
       # Firebase اختياري: أضف السر GOOGLE_SERVICES_JSON (محتوى google-services.json بصيغة base64).
       # بدونه يُبنى التطبيق بوضع محلي فقط.
       - name: Firebase config (اختياري)

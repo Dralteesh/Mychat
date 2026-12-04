@@ -9,6 +9,7 @@ import '../../domain/entities/user.dart';
 import '../../l10n/gen/app_localizations.dart';
 import 'chat_format.dart';
 import 'chat_providers.dart';
+import 'message_preview.dart';
 
 /// اسم الطرف الآخر في محادثة فردية (الاسم ثم الهاتف ثم نقاط أثناء التحميل).
 String peerLabel(AsyncValue<AppUser?> user) {
@@ -74,7 +75,7 @@ class _ConversationTile extends ConsumerWidget {
     final name = peerId == null ? '…' : peerLabel(ref.watch(userProvider(peerId)));
     final last = conv.lastMessage;
     final mine = last != null && last.senderId == me;
-    final preview = last == null ? '' : (last.body ?? l.cannotDecrypt);
+    final preview = last == null ? '' : messagePreview(l, last);
 
     return ListTile(
       leading: CircleAvatar(child: Text(name.characters.first)),

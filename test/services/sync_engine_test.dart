@@ -201,19 +201,6 @@ void main() {
       expect(remote.acks.map((a) => a.read), [false, true]);
     });
 
-    test('غير النصية تُتجاهل (المرحلة 4)', () async {
-      await engine.handleRemoteMessage(RemoteMessage(
-        id: 'img',
-        conversationId: convBob,
-        senderId: bob,
-        type: 'image',
-        ciphertext: 'x',
-        nonce: 'n',
-        createdAt: DateTime(2026),
-      ));
-      expect(store.messages, isEmpty);
-    });
-
     test('markRead يُشعر بالمقروء مرة واحدة فقط', () async {
       await engine.handleRemoteMessage(incoming('r1'));
       await engine.handleRemoteMessage(incoming('r2', minute: 1));

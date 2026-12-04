@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
+import '../../domain/entities/attachment.dart';
 import '../../domain/entities/conversation.dart';
 import '../../domain/entities/message.dart';
 import '../../domain/entities/message_status.dart';
@@ -18,7 +19,24 @@ class DriftChatLocalStore implements ChatLocalStore {
 
   static DateTime? _d(int? ms) => ms == null ? null : DateTime.fromMillisecondsSinceEpoch(ms);
 
-  static Message _message(MessageRow r) => Message(
+  static Attachment _attachment(AttachmentRow r) => Attachment(
+        id: r.id,
+        messageId: r.messageId,
+        type: MessageType.fromName(r.type),
+        localPath: r.localPath,
+        remoteUrl: r.remoteUrl,
+        mimeType: r.mimeType,
+        sizeBytes: r.sizeBytes,
+        durationMs: r.durationMs,
+        width: r.width,
+        height: r.height,
+        latitude: r.latitude,
+        longitude: r.longitude,
+        fileKey: r.fileKey,
+        fileName: r.fileName,
+      );
+
+  static Message _message(MessageRow r, [List<Attachment> attachments = const []]) => Message(
         id: r.id,
         conversationId: r.conversationId,
         senderId: r.senderId,
@@ -26,6 +44,7 @@ class DriftChatLocalStore implements ChatLocalStore {
         createdAt: DateTime.fromMillisecondsSinceEpoch(r.createdAt),
         body: r.body,
         replyToId: r.replyToId,
+        attachments: attachments,
         status: MessageStatus.fromName(r.status),
         transport: Transport.fromName(r.transport),
         sentAt: _d(r.sentAt),
@@ -74,10 +93,30 @@ class DriftChatLocalStore implements ChatLocalStore {
 
   @override
   Stream<List<Message>> watchMessages(String conversationId) {
-    final q = _db.select(_db.messagesTable)
-      ..where((t) => t.conversationId.equals(conversationId))
-      ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]);
-    return q.watch().map((rows) => rows.map(_message).toList());
+    final msg = _db.messagesTable;
+    final att = _db.attachmentsTable;
+    final q = _db.select(msg).join([
+      leftOuterJoin(att, att.messageId.equalsExp(msg.id)),
+    ])
+      ..where(msg.conversationId.equals(conversationId))
+      ..orderBy([OrderingTerm.asc(msg.createdAt)]);
+    return q.watch().map((rows) {
+      // الصف الواحد لكل مرفق: نجمعها بالترتيب مع الحفاظ على ترتيب الرسائل.
+      final order = <String>[];
+      final messages = <String, MessageRow>{};
+      final atts = <String, List<Attachment>>{};
+      for (final r in rows) {
+        final m = r.readTable(msg);
+        if (!messages.containsKey(m.id)) {
+          order.add(m.id);
+          messages[m.id] = m;
+          atts[m.id] = [];
+        }
+        final a = r.readTableOrNull(att);
+        if (a != null) atts[m.id]!.add(_attachment(a));
+      }
+      return [for (final id in order) _message(messages[id]!, atts[id]!)];
+    });
   }
 
   @override
@@ -138,10 +177,26 @@ class DriftChatLocalStore implements ChatLocalStore {
   Future<MessageRow?> _messageRow(String id) =>
       (_db.select(_db.messagesTable)..where((t) => t.id.equals(id))).getSingleOrNull();
 
+  Future<List<Attachment>> _attachmentsOf(String messageId) async {
+    final rows = await (_db.select(_db.attachmentsTable)..where((t) => t.messageId.equals(messageId))).get();
+    return rows.map(_attachment).toList();
+  }
+
   @override
   Future<Message?> getMessage(String id) async {
     final r = await _messageRow(id);
-    return r == null ? null : _message(r);
+    return r == null ? null : _message(r, await _attachmentsOf(id));
+  }
+
+  @override
+  Future<void> updateAttachment(String id, {String? localPath, String? remoteUrl, String? fileKey}) async {
+    await (_db.update(_db.attachmentsTable)..where((t) => t.id.equals(id))).write(
+      AttachmentsTableCompanion(
+        localPath: localPath == null ? const Value.absent() : Value(localPath),
+        remoteUrl: remoteUrl == null ? const Value.absent() : Value(remoteUrl),
+        fileKey: fileKey == null ? const Value.absent() : Value(fileKey),
+      ),
+    );
   }
 
   @override
@@ -167,6 +222,27 @@ class DriftChatLocalStore implements ChatLocalStore {
               retryCount: Value(m.retryCount),
             ),
           );
+      for (final a in m.attachments) {
+        await _db.into(_db.attachmentsTable).insert(
+              AttachmentsTableCompanion.insert(
+                id: a.id,
+                messageId: m.id,
+                type: a.type.name,
+                localPath: Value(a.localPath),
+                remoteUrl: Value(a.remoteUrl),
+                mimeType: Value(a.mimeType),
+                sizeBytes: Value(a.sizeBytes),
+                durationMs: Value(a.durationMs),
+                width: Value(a.width),
+                height: Value(a.height),
+                latitude: Value(a.latitude),
+                longitude: Value(a.longitude),
+                fileKey: Value(a.fileKey),
+                fileName: Value(a.fileName),
+              ),
+              mode: InsertMode.insertOrIgnore,
+            );
+      }
 
       final conv =
           await (_db.select(_db.conversationsTable)..where((t) => t.id.equals(m.conversationId))).getSingleOrNull();
@@ -191,7 +267,7 @@ class DriftChatLocalStore implements ChatLocalStore {
           ..where((t) => t.status.equals(MessageStatus.pending.name))
           ..orderBy([(t) => OrderingTerm.asc(t.createdAt)]))
         .get();
-    return rows.map(_message).toList();
+    return [for (final r in rows) _message(r, await _attachmentsOf(r.id))];
   }
 
   @override

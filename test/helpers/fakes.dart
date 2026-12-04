@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:typed_data';
 
+import 'package:mychat/domain/entities/attachment.dart';
 import 'package:mychat/domain/entities/conversation.dart';
 import 'package:mychat/domain/entities/message.dart';
 import 'package:mychat/domain/entities/message_status.dart';
@@ -8,6 +10,9 @@ import 'package:mychat/domain/repositories/chat_local_store.dart';
 import 'package:mychat/domain/repositories/remote_chat_gateway.dart';
 import 'package:mychat/domain/repositories/user_directory.dart';
 import 'package:mychat/services/crypto/message_cipher.dart';
+import 'package:mychat/services/media/blob_storage.dart';
+import 'package:mychat/services/media/file_cipher.dart';
+import 'package:mychat/services/media/local_files.dart';
 
 /// تخزين في الذاكرة يحاكي سلوك DriftChatLocalStore.
 class FakeChatLocalStore implements ChatLocalStore {
@@ -66,6 +71,17 @@ class FakeChatLocalStore implements ChatLocalStore {
       if (incoming) c.unread++;
     }
     return true;
+  }
+
+  @override
+  Future<void> updateAttachment(String id, {String? localPath, String? remoteUrl, String? fileKey}) async {
+    for (final m in messages.values.toList()) {
+      if (m.attachments.any((a) => a.id == id)) {
+        messages[m.id] = m.copyWith(
+          attachments: [for (final a in m.attachments) a.id == id ? a.copyWith(localPath: localPath, remoteUrl: remoteUrl, fileKey: fileKey) : a],
+        );
+      }
+    }
   }
 
   @override
@@ -192,5 +208,74 @@ class FakeCipher implements MessageCipher {
     final prefix = '$senderPublicKey->$myKey|';
     if (!payload.ciphertext.startsWith(prefix)) throw Exception('bad key');
     return payload.ciphertext.substring(prefix.length);
+  }
+}
+
+/// نظام ملفات في الذاكرة.
+class FakeLocalFiles implements LocalFiles {
+  final files = <String, Uint8List>{};
+  var _n = 0;
+
+  @override
+  Future<bool> exists(String path) async => files.containsKey(path);
+
+  @override
+  Future<int> length(String path) async => files[path]!.length;
+
+  @override
+  Future<Uint8List> read(String path) async => files[path]!;
+
+  @override
+  Future<String> save(String name, Uint8List bytes) async {
+    final path = '/saved/${_n++}_$name';
+    files[path] = bytes;
+    return path;
+  }
+
+  @override
+  Future<String> persist(String sourcePath, {String? name}) async {
+    final path = '/media/${_n++}_${name ?? 'f'}';
+    files[path] = files[sourcePath]!;
+    return path;
+  }
+}
+
+/// تشفير ملفات وهمي قابل للعكس: المفتاح 'k' + رقم، والبايتات مسبوقة بالمفتاح.
+class FakeFileCipher implements FileCipher {
+  var _n = 0;
+
+  @override
+  Future<EncryptedFile> encrypt(Uint8List plain) async {
+    final key = 'k${_n++}';
+    return EncryptedFile(bytes: Uint8List.fromList([...key.codeUnits, 0, ...plain]), key: key);
+  }
+
+  @override
+  Future<Uint8List> decrypt(Uint8List encrypted, {required String key}) async {
+    final sep = encrypted.indexOf(0);
+    if (sep < 0 || String.fromCharCodes(encrypted.sublist(0, sep)) != key) {
+      throw const FormatException('bad key');
+    }
+    return Uint8List.fromList(encrypted.sublist(sep + 1));
+  }
+}
+
+class FakeBlobStorage implements BlobStorage {
+  final blobs = <String, Uint8List>{};
+  Object? uploadError;
+  var uploads = 0;
+
+  @override
+  Future<void> upload(String path, Uint8List bytes) async {
+    if (uploadError != null) throw uploadError!;
+    uploads++;
+    blobs[path] = bytes;
+  }
+
+  @override
+  Future<Uint8List> download(String path) async {
+    final b = blobs[path];
+    if (b == null) throw const BlobNotFound();
+    return b;
   }
 }

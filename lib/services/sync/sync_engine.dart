@@ -1,19 +1,24 @@
 import 'dart:async';
 
 import '../../domain/conversation_ids.dart';
+import '../../domain/entities/attachment.dart';
 import '../../domain/entities/conversation.dart';
 import '../../domain/entities/message.dart';
+import '../../domain/entities/message_payload.dart';
 import '../../domain/entities/message_status.dart';
 import '../../domain/entities/user.dart';
 import '../../domain/repositories/chat_local_store.dart';
 import '../../domain/repositories/remote_chat_gateway.dart';
+import '../../domain/media_rules.dart';
 import '../crypto/message_cipher.dart';
+import '../media/attachment_uploader.dart';
 import 'peer_resolver.dart';
 
 enum _Outcome { sent, transient, permanent }
 
 /// يزامن الصندوق المحلي مع السحابة:
 ///  - الصادر: pending ← (تشفير + إرسال) ← sent، ثم delivered/read من إشعارات الطرف الآخر.
+///  - الوسائط: ترفع المرفقات مشفّرة أولًا ثم ترسل الرسالة (المفاتيح داخل الحمولة المشفّرة).
 ///  - الوارد: فك تشفير وحفظ محلي (delivered) ثم إشعار استلام؛ read عند فتح المحادثة.
 /// الأخطاء المؤقتة (شبكة) تُبقي الرسالة pending؛ الدائمة فقط تجعلها failed.
 class SyncEngine {
@@ -23,8 +28,10 @@ class SyncEngine {
     required RemoteChatGateway remote,
     required PeerResolver peers,
     required MessageCipher cipher,
+    AttachmentUploader? uploader,
     DateTime Function()? now,
   })  : _store = store,
+        _uploader = uploader,
         _remote = remote,
         _peers = peers,
         _cipher = cipher,
@@ -35,6 +42,7 @@ class SyncEngine {
   final RemoteChatGateway _remote;
   final PeerResolver _peers;
   final MessageCipher _cipher;
+  final AttachmentUploader? _uploader;
   final DateTime Function() _now;
 
   StreamSubscription<List<RemoteConversation>>? _convSub;
@@ -144,9 +152,19 @@ class SyncEngine {
     }
     if (peer == null || peer.publicKey.isEmpty) return _fail(m);
 
+    // النص الصريح: النص نفسه للرسائل النصية، وحمولة JSON (تعليق + مرفقات) لغيرها.
+    final String plaintext;
+    if (m.type == MessageType.text) {
+      plaintext = m.body ?? '';
+    } else {
+      final prepared = await _prepareAttachments(m);
+      if (prepared.outcome != null) return prepared.outcome!;
+      plaintext = MessagePayload(caption: m.body ?? '', attachments: prepared.attachments).encode();
+    }
+
     final EncryptedPayload payload;
     try {
-      payload = await _cipher.encrypt(plaintext: m.body ?? '', recipientPublicKey: peer.publicKey);
+      payload = await _cipher.encrypt(plaintext: plaintext, recipientPublicKey: peer.publicKey);
     } catch (_) {
       return _fail(m);
     }
@@ -175,6 +193,31 @@ class SyncEngine {
     return _Outcome.sent;
   }
 
+  /// يرفع المرفقات التي تحتاج رفعًا (الموقع لا ملف له). يعيد outcome غير null عند الفشل.
+  Future<({List<Attachment> attachments, _Outcome? outcome})> _prepareAttachments(Message m) async {
+    if (m.attachments.isEmpty) return (attachments: const <Attachment>[], outcome: await _fail(m));
+    if (!MediaRules.isMedia(m.type)) return (attachments: m.attachments, outcome: null); // موقع
+    final uploader = _uploader;
+    if (uploader == null) return (attachments: m.attachments, outcome: await _fail(m));
+
+    final out = <Attachment>[];
+    for (final a in m.attachments) {
+      try {
+        final uploaded = await uploader.upload(a, conversationId: m.conversationId);
+        if (uploaded.remoteUrl != a.remoteUrl || uploaded.fileKey != a.fileKey) {
+          // نحفظ المسار والمفتاح فورًا: إعادة المحاولة لا ترفع الملف من جديد.
+          await _store.updateAttachment(a.id, remoteUrl: uploaded.remoteUrl, fileKey: uploaded.fileKey);
+        }
+        out.add(uploaded);
+      } on AttachmentUnavailable {
+        return (attachments: const <Attachment>[], outcome: await _fail(m));
+      } catch (_) {
+        return (attachments: const <Attachment>[], outcome: await _retryLater(m));
+      }
+    }
+    return (attachments: out, outcome: null);
+  }
+
   Future<_Outcome> _fail(Message m) async {
     await _store.transition(m.id, MessageStatus.failed);
     return _Outcome.permanent;
@@ -188,7 +231,6 @@ class SyncEngine {
   // ── الوارد ──
 
   Future<void> handleRemoteMessage(RemoteMessage r) async {
-    if (r.type != MessageType.text.name) return; // الوسائط: المرحلة 4
     if (r.senderId == myUid) {
       await _applyReceipts(r);
     } else {
@@ -217,6 +259,19 @@ class SyncEngine {
     final dec = await _decrypt(r);
     if (dec.defer) return; // فشل شبكة أثناء جلب المفتاح: تُعاد المعالجة عند الحدث التالي
 
+    final type = MessageType.fromName(r.type);
+    var body = dec.body;
+    var attachments = const <Attachment>[];
+    if (type != MessageType.text && body != null) {
+      final payload = MessagePayload.decode(body, messageId: r.id);
+      if (payload == null || payload.attachments.isEmpty) {
+        body = null; // حمولة غير صالحة: تُعامل كرسالة تعذّر فكها
+      } else {
+        body = payload.caption;
+        attachments = payload.attachments;
+      }
+    }
+
     if (await _store.getConversation(r.conversationId) == null) {
       await _store.upsertConversation(
         id: r.conversationId,
@@ -231,10 +286,11 @@ class SyncEngine {
         id: r.id,
         conversationId: r.conversationId,
         senderId: r.senderId,
-        type: MessageType.text,
+        type: type,
         createdAt: r.createdAt,
-        body: dec.body, // null = تعذّر فك التشفير
+        body: body, // null = تعذّر فك التشفير
         replyToId: r.replyToId,
+        attachments: attachments,
         status: MessageStatus.delivered,
         sentAt: r.createdAt,
         deliveredAt: now,

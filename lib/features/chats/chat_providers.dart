@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
 import '../../data/local/drift_chat_local_store.dart';
+import '../../data/remote/firebase_blob_storage.dart';
 import '../../data/remote/firestore_chat_gateway.dart';
+import '../../data/remote/firestore_paths.dart';
 import '../../data/remote/firestore_user_directory.dart';
 import '../../domain/entities/connection_status.dart';
 import '../../domain/entities/conversation.dart';
@@ -15,6 +17,12 @@ import '../../domain/repositories/remote_chat_gateway.dart';
 import '../../domain/repositories/user_directory.dart';
 import '../../services/crypto/message_cipher.dart';
 import '../../services/crypto/sodium_message_cipher.dart';
+import '../../services/media/attachment_uploader.dart';
+import '../../services/media/blob_storage.dart';
+import '../../services/media/file_cipher.dart';
+import '../../services/media/local_files.dart';
+import '../../services/media/media_downloader.dart';
+import '../../services/media/sodium_file_cipher.dart';
 import '../../services/sync/chat_service.dart';
 import '../../services/sync/peer_resolver.dart';
 import '../../services/sync/sync_engine.dart';
@@ -37,6 +45,26 @@ final userDirectoryProvider = Provider<UserDirectory>((ref) {
 
 final messageCipherProvider = Provider<MessageCipher>((ref) => SodiumMessageCipher(ref.watch(identityKeyServiceProvider)));
 
+final blobStorageProvider = Provider<BlobStorage>((ref) {
+  if (!ref.watch(firebaseReadyProvider)) throw StateError('Firebase غير مهيّأ');
+  return FirebaseBlobStorage();
+});
+
+final fileCipherProvider = Provider<FileCipher>((ref) => SodiumFileCipher());
+
+final localFilesProvider = Provider<LocalFiles>((ref) => IoLocalFiles());
+
+/// تنزيل المرفقات الواردة عند الحاجة (null دون Firebase).
+final mediaDownloaderProvider = Provider<MediaDownloader?>((ref) {
+  if (!ref.watch(firebaseReadyProvider)) return null;
+  return MediaDownloader(
+    store: ref.watch(chatLocalStoreProvider),
+    blobs: ref.watch(blobStorageProvider),
+    cipher: ref.watch(fileCipherProvider),
+    files: ref.watch(localFilesProvider),
+  );
+});
+
 /// المزامن يعمل فقط لمستخدم مسجّل أكمل ملفه (أي أن مفاتيحه جاهزة).
 final syncEngineProvider = Provider<SyncEngine?>((ref) {
   if (!ref.watch(firebaseReadyProvider)) return null;
@@ -51,6 +79,12 @@ final syncEngineProvider = Provider<SyncEngine?>((ref) {
     remote: ref.watch(remoteChatGatewayProvider),
     peers: PeerResolver(store, ref.watch(userDirectoryProvider)),
     cipher: ref.watch(messageCipherProvider),
+    uploader: AttachmentUploader(
+      cipher: ref.watch(fileCipherProvider),
+      blobs: ref.watch(blobStorageProvider),
+      files: ref.watch(localFilesProvider),
+      pathFor: FirestorePaths.attachment,
+    ),
   )..start();
   ref.onDispose(engine.dispose);
   return engine;
@@ -60,7 +94,12 @@ final chatServiceProvider = Provider<ChatService?>((ref) {
   final uid = ref.watch(myUidProvider);
   final engine = ref.watch(syncEngineProvider);
   if (uid == null || engine == null) return null;
-  return ChatService(myUid: uid, store: ref.watch(chatLocalStoreProvider), engine: engine);
+  return ChatService(
+    myUid: uid,
+    store: ref.watch(chatLocalStoreProvider),
+    engine: engine,
+    files: ref.watch(localFilesProvider),
+  );
 });
 
 /// يُبقي المزامن حيًا ويُعيد تفريغ الصندوق عند عودة الاتصال وكل 30 ثانية.

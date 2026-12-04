@@ -1,7 +1,7 @@
 name: mychat
 description: تطبيق مراسلة offline-first مع Nearby/Mesh ومكالمات WebRTC.
 publish_to: none
-version: 0.4.0+4
+version: 0.6.0+6
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -47,12 +47,13 @@ dependencies:
   # الوسائط والملفات والموقع
   image_picker: ^1.1.2
   file_picker: ^8.0.7
-  # record: معطّل مؤقتًا — record_linux 0.7.2 لا يتوافق مع record_platform_interface 1.6.0.
-  # غير مستخدم في الكود بعد؛ فعّله بإصدار ^6 عند تنفيذ تسجيل الصوت.
+  record: ^6.0.0
   just_audio: ^0.9.39
   video_player: ^2.9.1
   geolocator: ^12.0.0
   cached_network_image: ^3.4.1
+  open_filex: ^4.5.0
+  url_launcher: ^6.3.0
 
   # أذونات وإشعارات محلية
   permission_handler: ^11.3.1

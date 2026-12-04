@@ -65,5 +65,38 @@
   "cannotDecrypt": "Couldn't decrypt this message",
   "tapToRetry": "Failed to send. Tap to retry",
   "errUserNotFound": "This number isn't registered on MyChat.",
-  "errChatWithSelf": "That's your own number."
+  "errChatWithSelf": "That's your own number.",
+  "attach": "Attach",
+  "photo": "Photo",
+  "video": "Video",
+  "voiceMessage": "Voice message",
+  "file": "File",
+  "location": "Location",
+  "pickPhoto": "Photo from gallery",
+  "pickVideo": "Video from gallery",
+  "pickFile": "File",
+  "shareLocation": "Share my location",
+  "recordVoice": "Record voice message",
+  "stopAndSend": "Stop and send",
+  "cancel": "Cancel",
+  "reply": "Reply",
+  "replyingTo": "Replying to",
+  "captionHint": "Add a caption",
+  "tapToDownload": "Tap to download",
+  "downloading": "Downloading…",
+  "mediaUnavailable": "This file is no longer available",
+  "mediaTooLarge": "The file is too large. The limit is {mb} MB.",
+  "@mediaTooLarge": {
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "micPermission": "Allow microphone access to record voice messages.",
+  "locationPermission": "Allow location access to share your location.",
+  "locationUnavailable": "Couldn't get your location. Turn on location and try again.",
+  "copyCoordinates": "Copy coordinates",
+  "coordinatesCopied": "Coordinates copied",
+  "mediaNeedsOnline": "Sign-in and an internet connection are required to send files."
 }

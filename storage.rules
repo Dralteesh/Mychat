@@ -7,7 +7,10 @@ service firebase.storage {
     }
     match /attachments/{cid}/{mid}/{aid} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null && request.resource.size < 100 * 1024 * 1024;
+      // الملف مشفّر (nonce + MAC = 40 بايت إضافية) والحد 25 MB قبل التشفير.
+      // update مسموح لأن إعادة رفع بعد انقطاع تكتب فوق المسار نفسه؛ المعرّفات UUID غير قابلة للتخمين.
+      allow create, update: if request.auth != null && request.resource.size < 26 * 1024 * 1024;
+      allow delete: if false;
     }
   }
 }

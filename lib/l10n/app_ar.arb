@@ -51,5 +51,38 @@
   "cannotDecrypt": "تعذّر فك تشفير هذه الرسالة",
   "tapToRetry": "تعذّر الإرسال. اضغط لإعادة المحاولة",
   "errUserNotFound": "هذا الرقم غير مسجّل في MyChat.",
-  "errChatWithSelf": "هذا رقمك أنت."
+  "errChatWithSelf": "هذا رقمك أنت.",
+  "attach": "إرفاق",
+  "photo": "صورة",
+  "video": "فيديو",
+  "voiceMessage": "رسالة صوتية",
+  "file": "ملف",
+  "location": "موقع",
+  "pickPhoto": "صورة من المعرض",
+  "pickVideo": "فيديو من المعرض",
+  "pickFile": "ملف",
+  "shareLocation": "مشاركة موقعي",
+  "recordVoice": "تسجيل رسالة صوتية",
+  "stopAndSend": "إيقاف وإرسال",
+  "cancel": "إلغاء",
+  "reply": "رد",
+  "replyingTo": "رد على",
+  "captionHint": "أضف تعليقًا",
+  "tapToDownload": "اضغط للتنزيل",
+  "downloading": "جارٍ التنزيل…",
+  "mediaUnavailable": "هذا الملف لم يعد متاحًا",
+  "mediaTooLarge": "الملف كبير جدًا. الحد الأقصى {mb} ميغابايت.",
+  "@mediaTooLarge": {
+    "placeholders": {
+      "mb": {
+        "type": "int"
+      }
+    }
+  },
+  "micPermission": "اسمح بالوصول إلى الميكروفون لتسجيل الرسائل الصوتية.",
+  "locationPermission": "اسمح بالوصول إلى الموقع لمشاركته.",
+  "locationUnavailable": "تعذّر تحديد موقعك. فعّل الموقع وحاول مجددًا.",
+  "copyCoordinates": "نسخ الإحداثيات",
+  "coordinatesCopied": "تم نسخ الإحداثيات",
+  "mediaNeedsOnline": "إرسال الملفات يتطلب تسجيل الدخول واتصالًا بالإنترنت."
 }

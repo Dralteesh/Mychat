@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -5,12 +8,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../domain/conversation_ids.dart';
 import '../../domain/entities/message.dart';
 import '../../domain/entities/message_status.dart';
+import '../../domain/media_rules.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../services/sync/chat_service.dart';
 import '../../services/sync/sync_engine.dart';
+import 'attachment_views.dart';
 import 'chat_format.dart';
 import 'chat_providers.dart';
 import 'chats_screen.dart' show peerLabel;
+import 'composer_actions.dart';
+import 'message_preview.dart';
+
+enum _AttachKind { photo, video, file, location }
 
 class ChatScreen extends ConsumerStatefulWidget {
   const ChatScreen({super.key, required this.conversationId});
@@ -23,7 +32,13 @@ class ChatScreen extends ConsumerStatefulWidget {
 
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _input = TextEditingController();
+  final _actions = ComposerActions();
   SyncEngine? _engine;
+
+  Message? _replyTo;
+  VoiceRecorder? _recorder;
+  Timer? _ticker;
+  int _elapsedMs = 0;
 
   @override
   void initState() {
@@ -37,16 +52,188 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
   @override
   void dispose() {
     _engine?.setActiveConversation(null);
+    _ticker?.cancel();
+    final r = _recorder;
+    if (r != null) {
+      unawaited(() async {
+        await r.cancel();
+        await r.dispose();
+      }());
+    }
     _input.dispose();
     super.dispose();
   }
 
+  void _snack(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  // ── النص ──
+
   Future<void> _send(ChatService? chats) async {
     final text = _input.text;
     if (chats == null || text.trim().isEmpty) return;
+    final replyId = _replyTo?.id;
     _input.clear();
-    await chats.sendText(widget.conversationId, text);
+    setState(() => _replyTo = null);
+    await chats.sendText(widget.conversationId, text, replyToId: replyId);
   }
+
+  // ── المرفقات ──
+
+  Future<void> _attach(ChatService? chats) async {
+    final l = AppLocalizations.of(context);
+    if (chats == null) {
+      _snack(l.mediaNeedsOnline);
+      return;
+    }
+    final choice = await showModalBottomSheet<_AttachKind>(
+      context: context,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: Text(l.pickPhoto),
+              onTap: () => Navigator.pop(ctx, _AttachKind.photo),
+            ),
+            ListTile(
+              leading: const Icon(Icons.videocam_outlined),
+              title: Text(l.pickVideo),
+              onTap: () => Navigator.pop(ctx, _AttachKind.video),
+            ),
+            ListTile(
+              leading: const Icon(Icons.insert_drive_file_outlined),
+              title: Text(l.pickFile),
+              onTap: () => Navigator.pop(ctx, _AttachKind.file),
+            ),
+            ListTile(
+              leading: const Icon(Icons.location_on_outlined),
+              title: Text(l.shareLocation),
+              onTap: () => Navigator.pop(ctx, _AttachKind.location),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (choice == null || !mounted) return;
+
+    switch (choice) {
+      case _AttachKind.photo:
+        await _sendPicked(chats, await _actions.pickImage());
+      case _AttachKind.video:
+        await _sendPicked(chats, await _actions.pickVideo());
+      case _AttachKind.file:
+        await _sendPicked(chats, await _actions.pickFile());
+      case _AttachKind.location:
+        await _sendLocation(chats);
+    }
+  }
+
+  Future<void> _sendPicked(ChatService chats, PickedMedia? picked) async {
+    if (picked == null) return;
+    final l = AppLocalizations.of(context);
+    final size = await File(picked.path).length();
+    if (size > MediaRules.maxBytes) {
+      _snack(l.mediaTooLarge(MediaRules.maxBytes ~/ (1024 * 1024)));
+      return;
+    }
+    final sent = await chats.sendFile(
+      widget.conversationId,
+      sourcePath: picked.path,
+      type: picked.type,
+      fileName: picked.name,
+      mimeType: picked.mime,
+      width: picked.width,
+      height: picked.height,
+      replyToId: _replyTo?.id,
+    );
+    if (!mounted) return;
+    if (sent == null) {
+      _snack(l.errUnknown);
+    } else {
+      setState(() => _replyTo = null);
+    }
+  }
+
+  Future<void> _sendLocation(ChatService chats) async {
+    final l = AppLocalizations.of(context);
+    try {
+      final pos = await _actions.currentLocation();
+      final sent = await chats.sendLocation(widget.conversationId, pos.lat, pos.lng, replyToId: _replyTo?.id);
+      if (!mounted) return;
+      if (sent != null) setState(() => _replyTo = null);
+    } on LocationUnavailable catch (e) {
+      _snack(e.permissionDenied ? l.locationPermission : l.locationUnavailable);
+    }
+  }
+
+  // ── الرسائل الصوتية ──
+
+  Future<void> _startRecording(ChatService? chats) async {
+    final l = AppLocalizations.of(context);
+    if (chats == null) {
+      _snack(l.mediaNeedsOnline);
+      return;
+    }
+    final r = VoiceRecorder();
+    final ok = await r.start();
+    if (!ok) {
+      await r.dispose();
+      _snack(l.micPermission);
+      return;
+    }
+    if (!mounted) {
+      await r.cancel();
+      await r.dispose();
+      return;
+    }
+    setState(() {
+      _recorder = r;
+      _elapsedMs = 0;
+    });
+    _ticker = Timer.periodic(const Duration(milliseconds: 500), (_) {
+      if (mounted) setState(() => _elapsedMs = r.elapsedMs);
+    });
+  }
+
+  Future<void> _finishRecording(ChatService? chats, {required bool send}) async {
+    final r = _recorder;
+    if (r == null) return;
+    _ticker?.cancel();
+    setState(() => _recorder = null);
+    if (!send || chats == null) {
+      await r.cancel();
+      await r.dispose();
+      return;
+    }
+    final res = await r.stop();
+    await r.dispose();
+    if (res == null) return;
+    if (res.durationMs < 500) {
+      VoiceRecorder.deleteQuietly(res.path);
+      return;
+    }
+    final sent = await chats.sendFile(
+      widget.conversationId,
+      sourcePath: res.path,
+      type: MessageType.audio,
+      mimeType: 'audio/mp4',
+      durationMs: res.durationMs,
+      replyToId: _replyTo?.id,
+    );
+    VoiceRecorder.deleteQuietly(res.path); // النسخة الدائمة أُنشئت داخل sendFile
+    if (!mounted) return;
+    if (sent == null) {
+      _snack(AppLocalizations.of(context).errUnknown);
+    } else {
+      setState(() => _replyTo = null);
+    }
+  }
+
+  // ── البناء ──
 
   @override
   Widget build(BuildContext context) {
@@ -57,6 +244,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final peerId = conv == null ? null : ConversationIds.otherMember(conv.memberIds, me);
     final title = peerId == null ? '…' : peerLabel(ref.watch(userProvider(peerId)));
     final messages = ref.watch(messagesProvider(widget.conversationId)).valueOrNull ?? const <Message>[];
+    final byId = {for (final m in messages) m.id: m};
 
     return Scaffold(
       appBar: AppBar(title: Text(title)),
@@ -74,38 +262,116 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       return _Bubble(
                         message: m,
                         mine: m.senderId == me,
+                        replied: m.replyToId == null ? null : byId[m.replyToId],
                         onRetry: m.status == MessageStatus.failed ? () => chats?.retry(m.id) : null,
+                        onReply: () => setState(() => _replyTo = m),
                       );
                     },
                   ),
           ),
+          if (_replyTo != null)
+            _ReplyBar(message: _replyTo!, onClose: () => setState(() => _replyTo = null)),
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _input,
-                      minLines: 1,
-                      maxLines: 5,
-                      textCapitalization: TextCapitalization.sentences,
-                      inputFormatters: [LengthLimitingTextInputFormatter(ChatService.maxTextLength)],
-                      decoration: InputDecoration(hintText: l.messageHint, isDense: true),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  IconButton.filled(
+              padding: const EdgeInsets.fromLTRB(4, 4, 12, 8),
+              child: _recorder != null ? _recordingRow(l, chats) : _inputRow(l, chats),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _recordingRow(AppLocalizations l, ChatService? chats) {
+    return Row(
+      children: [
+        IconButton(
+          tooltip: l.cancel,
+          icon: const Icon(Icons.delete_outline),
+          onPressed: () => _finishRecording(chats, send: false),
+        ),
+        const Icon(Icons.fiber_manual_record, color: Colors.red, size: 14),
+        const SizedBox(width: 6),
+        Expanded(child: Text(MediaRules.formatDuration(_elapsedMs))),
+        IconButton.filled(
+          tooltip: l.stopAndSend,
+          icon: const Icon(Icons.send),
+          onPressed: () => _finishRecording(chats, send: true),
+        ),
+      ],
+    );
+  }
+
+  Widget _inputRow(AppLocalizations l, ChatService? chats) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        IconButton(
+          tooltip: l.attach,
+          icon: const Icon(Icons.attach_file),
+          onPressed: () => _attach(chats),
+        ),
+        Expanded(
+          child: TextField(
+            controller: _input,
+            minLines: 1,
+            maxLines: 5,
+            textCapitalization: TextCapitalization.sentences,
+            inputFormatters: [LengthLimitingTextInputFormatter(ChatService.maxTextLength)],
+            decoration: InputDecoration(hintText: l.messageHint, isDense: true),
+          ),
+        ),
+        const SizedBox(width: 8),
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: _input,
+          builder: (_, value, __) {
+            final hasText = value.text.trim().isNotEmpty;
+            return hasText
+                ? IconButton.filled(
                     tooltip: l.send,
                     icon: const Icon(Icons.send),
                     onPressed: chats == null ? null : () => _send(chats),
-                  ),
-                ],
-              ),
+                  )
+                : IconButton.filled(
+                    tooltip: l.recordVoice,
+                    icon: const Icon(Icons.mic),
+                    onPressed: () => _startRecording(chats),
+                  );
+          },
+        ),
+      ],
+    );
+  }
+}
+
+class _ReplyBar extends StatelessWidget {
+  const _ReplyBar({required this.message, required this.onClose});
+
+  final Message message;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      color: scheme.surfaceContainerHighest,
+      padding: const EdgeInsetsDirectional.fromSTEB(12, 6, 4, 6),
+      child: Row(
+        children: [
+          Container(width: 3, height: 32, color: scheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(l.replyingTo, style: Theme.of(context).textTheme.labelSmall),
+                Text(messagePreview(l, message), maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
             ),
           ),
+          IconButton(tooltip: l.cancel, icon: const Icon(Icons.close), onPressed: onClose),
         ],
       ),
     );
@@ -113,23 +379,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.mine, this.onRetry});
+  const _Bubble({required this.message, required this.mine, required this.onReply, this.replied, this.onRetry});
 
   final Message message;
   final bool mine;
+  final Message? replied;
+  final VoidCallback onReply;
   final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
-    final undecryptable = message.body == null;
+    final body = message.body;
+    final undecryptable = body == null;
+    final isText = message.type == MessageType.text;
     final bg = mine ? scheme.primaryContainer : scheme.surfaceContainerHighest;
 
     return Align(
       alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: GestureDetector(
         onTap: onRetry,
+        onLongPress: onReply,
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 3),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -139,10 +410,14 @@ class _Bubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(
-                undecryptable ? l.cannotDecrypt : message.body!,
-                style: undecryptable ? const TextStyle(fontStyle: FontStyle.italic) : null,
-              ),
+              if (replied != null) _Quote(replied!),
+              if (!undecryptable && !isText)
+                for (final a in message.attachments)
+                  Padding(padding: const EdgeInsets.only(bottom: 4), child: AttachmentView(attachment: a)),
+              if (body == null)
+                Text(l.cannotDecrypt, style: const TextStyle(fontStyle: FontStyle.italic))
+              else if (isText || body.isNotEmpty)
+                Text(body),
               const SizedBox(height: 2),
               Row(
                 mainAxisSize: MainAxisSize.min,
@@ -157,6 +432,24 @@ class _Bubble extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _Quote extends StatelessWidget {
+  const _Quote(this.message);
+
+  final Message message;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsetsDirectional.only(start: 8, top: 2, bottom: 2),
+      decoration: BoxDecoration(border: BorderDirectional(start: BorderSide(color: scheme.primary, width: 3))),
+      child: Text(messagePreview(l, message), maxLines: 2, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.bodySmall),
     );
   }
 }

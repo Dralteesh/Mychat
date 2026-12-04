@@ -59,6 +59,7 @@ class MessagesTable extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+@DataClassName('AttachmentRow')
 class AttachmentsTable extends Table {
   @override
   String get tableName => 'attachments';
@@ -75,6 +76,7 @@ class AttachmentsTable extends Table {
   RealColumn get latitude => real().nullable()();
   RealColumn get longitude => real().nullable()();
   TextColumn get fileKey => text().nullable()();
+  TextColumn get fileName => text().nullable()();
   @override
   Set<Column> get primaryKey => {id};
 }
@@ -128,10 +130,14 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+        onUpgrade: (m, from, to) async {
+          // v2 (المرحلة 4): اسم الملف الأصلي للمرفقات.
+          if (from < 2) await m.addColumn(attachmentsTable, attachmentsTable.fileName);
+        },
         beforeOpen: (details) async => customStatement('PRAGMA foreign_keys = ON'),
       );
 }

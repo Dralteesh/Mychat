@@ -118,8 +118,8 @@ class FirestoreChatGateway implements RemoteChatGateway {
     final batch = _db.batch();
     for (final id in messageIds) {
       batch.update(_db.doc(FirestorePaths.message(conversationId, id)), {
-        'deliveredTo.$uid': FieldValue.serverTimestamp(),
-        if (read) 'readBy.$uid': FieldValue.serverTimestamp(),
+        FieldPath(['deliveredTo', uid]): FieldValue.serverTimestamp(),
+        if (read) FieldPath(['readBy', uid]): FieldValue.serverTimestamp(),
       });
     }
     return batch.commit();

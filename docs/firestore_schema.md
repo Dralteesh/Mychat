@@ -49,7 +49,7 @@
 - `calls/{id}/callerCandidates/*` و`calleeCandidates/*`: ICE candidates. تُحذف عند الانتهاء.
 
 ## Storage
-`attachments/{conversationId}/{messageId}/{attachmentId}`: ملف مشفّر بمفتاح عشوائي؛ المفتاح داخل الرسالة المشفّرة.
+`attachments/{conversationId}/{messageId}/{attachmentId}`: ملف مشفّر بمفتاح عشوائي (secretbox)؛ المفتاح ومسار الملف داخل الرسالة المشفّرة (انظر `docs/media.md`). الحد 25 MB قبل التشفير.
 `avatars/{uid}.jpg`: عام القراءة للمصادقين.
 
 ## فهارس مطلوبة
