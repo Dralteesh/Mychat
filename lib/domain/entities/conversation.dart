@@ -16,6 +16,8 @@ class Conversation extends Equatable {
     this.unreadCount = 0,
     this.draft,
     this.isMuted = false,
+    this.pinnedAt,
+    this.isArchived = false,
     this.updatedAt,
   });
 
@@ -35,8 +37,14 @@ class Conversation extends Equatable {
   /// مسودة محلية غير مُرسلة.
   final String? draft;
   final bool isMuted;
+
+  /// وقت التثبيت (محلي لهذا الجهاز)، null = غير مثبّتة.
+  final DateTime? pinnedAt;
+  final bool isArchived;
   final DateTime? updatedAt;
 
+  bool get isPinned => pinnedAt != null;
+
   @override
-  List<Object?> get props => [id, kind, memberIds, adminIds, title, photoUrl, lastMessage, unreadCount, draft, isMuted, updatedAt];
+  List<Object?> get props => [id, kind, memberIds, adminIds, title, photoUrl, lastMessage, unreadCount, draft, isMuted, pinnedAt, isArchived, updatedAt];
 }

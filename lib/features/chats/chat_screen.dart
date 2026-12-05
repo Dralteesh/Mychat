@@ -6,6 +6,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/permissions/permission_rationale.dart';
+import '../../core/providers.dart' show sharedPrefsProvider;
 import '../../core/router/routes.dart';
 import '../../domain/entities/call.dart';
 import '../../domain/conversation_ids.dart';
@@ -201,6 +203,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
 
   Future<void> _sendLocation(ChatService chats) async {
     final l = AppLocalizations.of(context);
+    // شرح مرة واحدة قبل طلب النظام لإذن الموقع.
+    final proceed = await confirmRationale(context, RationaleKind.location, PrefsRationaleSeenStore(ref.read(sharedPrefsProvider)));
+    if (!proceed || !mounted) return;
     try {
       final pos = await _actions.currentLocation();
       final sent = await chats.sendLocation(widget.conversationId, pos.lat, pos.lng, replyToId: _replyTo?.id);
@@ -289,9 +294,17 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       ..showSnackBar(SnackBar(content: Text(currentlyMuted ? l.chatUnmuted : l.chatMuted)));
   }
 
+  /// «حذف لدي»: محلي لهذا الجهاز فقط (انظر ChatLocalStore.deleteMessage).
+  Future<void> _deleteMessage(Message m) async {
+    if (_replyTo?.id == m.id) setState(() => _replyTo = null);
+    await ref.read(chatLocalStoreProvider).deleteMessage(m.id);
+  }
+
   Future<void> _startCall(String peerId, CallType type) async {
     final controller = ref.read(callControllerProvider);
     if (controller == null) return;
+    final proceed = await confirmCallRationales(context, PrefsRationaleSeenStore(ref.read(sharedPrefsProvider)), video: type == CallType.video);
+    if (!proceed || !mounted) return;
     final ok = await controller.startCall(peerId, type);
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).callFailed)));
@@ -376,6 +389,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                         replied: m.replyToId == null ? null : byId[m.replyToId],
                         onRetry: m.status == MessageStatus.failed ? () => chats?.retry(m.id) : null,
                         onReply: () => setState(() => _replyTo = m),
+                        onDelete: () => _deleteMessage(m),
                         ),
                       );
                     },
@@ -502,6 +516,7 @@ class _Bubble extends StatelessWidget {
     required this.message,
     required this.mine,
     required this.onReply,
+    this.onDelete,
     this.showSender = false,
     this.replied,
     this.onRetry,
@@ -514,6 +529,7 @@ class _Bubble extends StatelessWidget {
   final bool showSender;
   final Message? replied;
   final VoidCallback onReply;
+  final Future<void> Function()? onDelete;
   final VoidCallback? onRetry;
 
   @override
@@ -530,7 +546,7 @@ class _Bubble extends StatelessWidget {
       alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: GestureDetector(
         onTap: onRetry,
-        onLongPress: () => showMessageActions(context, message: message, onReply: onReply),
+        onLongPress: () => showMessageActions(context, message: message, onReply: onReply, onDelete: onDelete),
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 3),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -554,7 +570,7 @@ class _Bubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Text(formatChatTime(context, message.createdAt), style: Theme.of(context).textTheme.labelSmall),
-                  if (mine) ...[const SizedBox(width: 4), StatusTicks(message.status, size: 14)],
+                  if (mine) ...[const SizedBox(width: 4), StatusTicks(message.status, size: 14, transport: message.transport)],
                 ],
               ),
               if (onRetry != null)

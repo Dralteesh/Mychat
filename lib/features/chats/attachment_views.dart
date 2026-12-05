@@ -9,6 +9,7 @@ import 'package:open_filex/open_filex.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:video_player/video_player.dart';
 
+import '../../core/widgets/ui_strings.dart';
 import '../../domain/entities/attachment.dart';
 import '../../domain/entities/message.dart';
 import '../../domain/entities/message_status.dart';
@@ -364,6 +365,7 @@ class _AudioTileState extends State<_AudioTile> {
           widget.loading
               ? const SizedBox(width: 40, height: 40, child: Padding(padding: EdgeInsets.all(8), child: CircularProgressIndicator(strokeWidth: 3)))
               : IconButton(
+                  tooltip: widget.path == null ? UiStrings.of(context).download : (_playing ? UiStrings.of(context).pause : UiStrings.of(context).play),
                   onPressed: widget.unavailable ? null : _toggle,
                   icon: Icon(widget.path == null ? Icons.download : (_playing ? Icons.pause_circle : Icons.play_circle), size: 32),
                 ),

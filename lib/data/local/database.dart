@@ -30,6 +30,8 @@ class ConversationsTable extends Table {
   TextColumn get lastMessageId => text().nullable()();
   IntColumn get unreadCount => integer().withDefault(const Constant(0))();
   BoolColumn get isMuted => boolean().withDefault(const Constant(false))();
+  IntColumn get pinnedAt => integer().withDefault(const Constant(0))(); // 0 = غير مثبّتة، وإلا وقت التثبيت (ms)
+  BoolColumn get isArchived => boolean().withDefault(const Constant(false))();
   IntColumn get updatedAt => integer().withDefault(const Constant(0))();
   @override
   Set<Column> get primaryKey => {id};
@@ -129,6 +131,28 @@ class PeerSignKeysTable extends Table {
   Set<Column> get primaryKey => {uid};
 }
 
+/// معرّفات رسائل حُذفت محليًا («حذف لدي»): تمنع عودتها عند إعادة المزامنة من السحابة.
+@DataClassName('DeletedMessageRow')
+class DeletedMessagesTable extends Table {
+  @override
+  String get tableName => 'deleted_messages';
+  TextColumn get id => text()();
+  IntColumn get deletedAt => integer()();
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+/// وقت آخر حذف لمحادثة: الرسائل الأقدم منه أو المساوية له لا تُدرج ثانية عند المزامنة.
+@DataClassName('ClearedChatRow')
+class ClearedChatsTable extends Table {
+  @override
+  String get tableName => 'cleared_chats';
+  TextColumn get conversationId => text()();
+  IntColumn get clearedAt => integer()();
+  @override
+  Set<Column> get primaryKey => {conversationId};
+}
+
 @DriftDatabase(tables: [
   UsersTable,
   ConversationsTable,
@@ -138,12 +162,14 @@ class PeerSignKeysTable extends Table {
   MeshRelayQueueTable,
   SeenMessagesTable,
   PeerSignKeysTable,
+  DeletedMessagesTable,
+  ClearedChatsTable,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -154,6 +180,16 @@ class AppDatabase extends _$AppDatabase {
           if (from < 3) await m.addColumn(conversationsTable, conversationsTable.adminIds);
           // v4 (المرحلة 6): مفاتيح التحقق من التوقيع للأقران.
           if (from < 4) await m.createTable(peerSignKeysTable);
+          // v6: لوحات الحذف المحلي (رسالة/محادثة) كي لا تعود مع المزامنة.
+          if (from < 6) {
+            await m.createTable(deletedMessagesTable);
+            await m.createTable(clearedChatsTable);
+          }
+          // v5 (تحسينات الواجهة): تثبيت وأرشفة المحادثات.
+          if (from < 5) {
+            await m.addColumn(conversationsTable, conversationsTable.pinnedAt);
+            await m.addColumn(conversationsTable, conversationsTable.isArchived);
+          }
         },
         beforeOpen: (details) async => customStatement('PRAGMA foreign_keys = ON'),
       );

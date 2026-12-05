@@ -22,6 +22,28 @@ class FakeChatLocalStore implements ChatLocalStore {
   final convs = <String, _Conv>{};
   final users = <String, AppUser>{};
   final mutedIds = <String>{};
+  final pinned = <String, DateTime>{};
+  final archived = <String>{};
+  final deletedIds = <String>{};
+  final clearedAt = <String, int>{};
+
+  @override
+  Future<void> setPinned(String conversationId, bool pinned, {DateTime? at}) async {
+    if (pinned) {
+      this.pinned[conversationId] = at ?? DateTime.now();
+    } else {
+      this.pinned.remove(conversationId);
+    }
+  }
+
+  @override
+  Future<void> setArchived(String conversationId, bool archived) async {
+    if (archived) {
+      this.archived.add(conversationId);
+    } else {
+      this.archived.remove(conversationId);
+    }
+  }
 
   @override
   Future<void> setMuted(String conversationId, bool muted) async {
@@ -46,6 +68,8 @@ class FakeChatLocalStore implements ChatLocalStore {
         lastMessage: c.lastId == null ? null : messages[c.lastId],
         unreadCount: c.unread,
         isMuted: mutedIds.contains(c.id),
+        pinnedAt: pinned[c.id],
+        isArchived: archived.contains(c.id),
       );
 
   @override
@@ -75,8 +99,23 @@ class FakeChatLocalStore implements ChatLocalStore {
 
   @override
   Future<void> deleteConversation(String id) async {
+    final newest = messages.values.where((m) => m.conversationId == id).map((m) => m.createdAt.millisecondsSinceEpoch).fold<int>(0, (a, b) => a > b ? a : b);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    clearedAt[id] = newest > now ? newest : now;
     convs.remove(id);
     messages.removeWhere((_, m) => m.conversationId == id);
+  }
+
+  @override
+  Future<void> deleteMessage(String id) async {
+    deletedIds.add(id);
+    final m = messages.remove(id);
+    if (m == null) return;
+    final c = convs[m.conversationId];
+    if (c != null && c.lastId == id) {
+      final rest = messages.values.where((x) => x.conversationId == m.conversationId).toList()..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      c.lastId = rest.isEmpty ? null : rest.last.id;
+    }
   }
 
   @override
@@ -90,7 +129,9 @@ class FakeChatLocalStore implements ChatLocalStore {
 
   @override
   Future<bool> insertMessageIfAbsent(Message m, {required bool incoming}) async {
-    if (messages.containsKey(m.id)) return false;
+    if (messages.containsKey(m.id) || deletedIds.contains(m.id)) return false;
+    final cl = clearedAt[m.conversationId];
+    if (cl != null && m.createdAt.millisecondsSinceEpoch <= cl) return false;
     messages[m.id] = m;
     final c = convs[m.conversationId];
     if (c != null) {

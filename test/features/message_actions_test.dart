@@ -39,6 +39,13 @@ void main() {
       expect(availableActions(msg(body: '', type: MessageType.image)), [MessageAction.reply, MessageAction.info]);
       expect(availableActions(msg(body: null)), [MessageAction.reply, MessageAction.info]);
     });
+    test('الحذف يظهر آخرًا فقط عند توفيره', () {
+      expect(availableActions(msg(), canDelete: true), [MessageAction.reply, MessageAction.copy, MessageAction.info, MessageAction.delete]);
+      expect(availableActions(msg()), isNot(contains(MessageAction.delete)));
+    });
+    test('سجل المكالمة بلا إجراءات حتى مع canDelete', () {
+      expect(availableActions(msg(type: MessageType.call), canDelete: true), isEmpty);
+    });
     test('سجل مكالمة: لا إجراءات', () {
       expect(availableActions(msg(type: MessageType.call)), isEmpty);
     });

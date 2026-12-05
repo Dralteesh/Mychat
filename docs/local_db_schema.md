@@ -24,3 +24,5 @@
 - v2 (المرحلة 4): عمود `attachments.file_name` (الاسم الأصلي للملفات). الترحيل `addColumn` في `AppDatabase.migration`.
 - v3 (المرحلة 5): عمود `conversations.admin_ids` (JSON، افتراضي `[]`). الترحيل `addColumn` في `AppDatabase.migration`.
 - v4 (المرحلة 6): جدول `peer_sign_keys` (`createTable`). تنفيذ `MeshStore` الدائم: `lib/data/local/drift_mesh_store.dart`.
+- v6: جدولا `deleted_messages` (معرّفات رسائل «حذف لدي») و`cleared_chats` (وقت آخر حذف لكل محادثة) يمنعان عودة المحذوف عندما تعيد المزامنة قراءته من Firestore. الترحيل `createTable`.
+- v5 (تحسينات الواجهة): عمودا `conversations.pinned_at` (0 = غير مثبّتة، وإلا وقت التثبيت بالميلي ثانية) و`conversations.is_archived` (افتراضي false). الترحيل `addColumn`. التثبيت والأرشفة محليان لهذا الجهاز ولا يُزامنان.

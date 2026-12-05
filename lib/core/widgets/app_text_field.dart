@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../theme/app_tokens.dart';
+import 'ui_strings.dart';
 
 /// حقل إدخال موحّد: تسمية، نص مساعد، خطأ، عدّاد أحرف اختياري، وزر مسح.
 /// النصوص تُمرَّر من المستدعي (لا نصوص ثابتة هنا).
@@ -91,6 +92,7 @@ class _AppTextFieldState extends State<AppTextField> {
     final items = <Widget>[];
     if (widget.obscure) {
       items.add(IconButton(
+        tooltip: _hidden ? UiStrings.of(context).showPassword : UiStrings.of(context).hidePassword,
         icon: Icon(_hidden ? Icons.visibility_outlined : Icons.visibility_off_outlined),
         onPressed: () => setState(() => _hidden = !_hidden),
       ));

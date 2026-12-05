@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
+import '../../core/permissions/permission_rationale.dart';
+import '../../core/providers.dart' show sharedPrefsProvider;
 import '../../domain/entities/connection_status.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../services/mesh/mesh_runtime.dart';
@@ -43,9 +45,20 @@ class ConnectionScreen extends ConsumerWidget {
                 child: Wrap(
                   spacing: 8,
                   children: [
-                    FilledButton(onPressed: () => runtime.start(), child: Text(l.retry)),
+                    FilledButton(
+                      onPressed: () async {
+                        final ok = await confirmRationale(context, RationaleKind.nearby, PrefsRationaleSeenStore(ref.read(sharedPrefsProvider)));
+                        if (ok) await runtime.start();
+                      },
+                      child: Text(l.retry),
+                    ),
                     if (mesh == MeshRuntimeState.permissionDenied)
-                      OutlinedButton(onPressed: openAppSettings, child: Text(l.openSettings)),
+                      OutlinedButton(
+                        onPressed: () async {
+                          if (await confirmOpenSettings(context, RationaleKind.nearby)) await openAppSettings();
+                        },
+                        child: Text(l.openSettings),
+                      ),
                   ],
                 ),
               ),

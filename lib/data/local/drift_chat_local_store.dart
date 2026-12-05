@@ -64,6 +64,8 @@ class DriftChatLocalStore implements ChatLocalStore {
         lastMessage: last == null ? null : _message(last),
         unreadCount: r.unreadCount,
         isMuted: r.isMuted,
+        pinnedAt: r.pinnedAt == 0 ? null : DateTime.fromMillisecondsSinceEpoch(r.pinnedAt),
+        isArchived: r.isArchived,
         updatedAt: r.updatedAt == 0 ? null : DateTime.fromMillisecondsSinceEpoch(r.updatedAt),
       );
 
@@ -179,6 +181,17 @@ class DriftChatLocalStore implements ChatLocalStore {
   @override
   Future<void> deleteConversation(String id) async {
     await _db.transaction(() async {
+      // وقت الحذف = الأكبر بين الآن وأحدث رسالة (لتفادي انحراف ساعة الطرف الآخر).
+      final newest = await (_db.select(_db.messagesTable)
+            ..where((t) => t.conversationId.equals(id))
+            ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+            ..limit(1))
+          .getSingleOrNull();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final clearedAt = newest != null && newest.createdAt > now ? newest.createdAt : now;
+      await _db.into(_db.clearedChatsTable).insertOnConflictUpdate(
+            ClearedChatsTableCompanion.insert(conversationId: id, clearedAt: clearedAt),
+          );
       final msgIds = _db.selectOnly(_db.messagesTable)
         ..addColumns([_db.messagesTable.id])
         ..where(_db.messagesTable.conversationId.equals(id));
@@ -186,6 +199,30 @@ class DriftChatLocalStore implements ChatLocalStore {
       await (_db.delete(_db.messagesTable)..where((t) => t.conversationId.equals(id))).go();
       await (_db.delete(_db.draftsTable)..where((t) => t.conversationId.equals(id))).go();
       await (_db.delete(_db.conversationsTable)..where((t) => t.id.equals(id))).go();
+    });
+  }
+
+  @override
+  Future<void> deleteMessage(String id) async {
+    await _db.transaction(() async {
+      final row = await _messageRow(id);
+      await _db.into(_db.deletedMessagesTable).insertOnConflictUpdate(
+            DeletedMessagesTableCompanion.insert(id: id, deletedAt: DateTime.now().millisecondsSinceEpoch),
+          );
+      if (row == null) return;
+      await (_db.delete(_db.attachmentsTable)..where((t) => t.messageId.equals(id))).go();
+      await (_db.delete(_db.messagesTable)..where((t) => t.id.equals(id))).go();
+      final conv = await (_db.select(_db.conversationsTable)..where((t) => t.id.equals(row.conversationId))).getSingleOrNull();
+      if (conv != null && conv.lastMessageId == id) {
+        final prev = await (_db.select(_db.messagesTable)
+              ..where((t) => t.conversationId.equals(conv.id))
+              ..orderBy([(t) => OrderingTerm.desc(t.createdAt)])
+              ..limit(1))
+            .getSingleOrNull();
+        await (_db.update(_db.conversationsTable)..where((t) => t.id.equals(conv.id))).write(
+          ConversationsTableCompanion(lastMessageId: Value(prev?.id)),
+        );
+      }
     });
   }
 
@@ -225,6 +262,19 @@ class DriftChatLocalStore implements ChatLocalStore {
   }
 
   @override
+  Future<void> setPinned(String conversationId, bool pinned, {DateTime? at}) async {
+    final ms = pinned ? (at ?? DateTime.now()).millisecondsSinceEpoch : 0;
+    await (_db.update(_db.conversationsTable)..where((t) => t.id.equals(conversationId)))
+        .write(ConversationsTableCompanion(pinnedAt: Value(ms)));
+  }
+
+  @override
+  Future<void> setArchived(String conversationId, bool archived) async {
+    await (_db.update(_db.conversationsTable)..where((t) => t.id.equals(conversationId)))
+        .write(ConversationsTableCompanion(isArchived: Value(archived)));
+  }
+
+  @override
   Future<Message?> getMessage(String id) async {
     final r = await _messageRow(id);
     return r == null ? null : _message(r, await _attachmentsOf(id));
@@ -245,6 +295,12 @@ class DriftChatLocalStore implements ChatLocalStore {
   Future<bool> insertMessageIfAbsent(Message m, {required bool incoming}) {
     return _db.transaction(() async {
       if (await _messageRow(m.id) != null) return false;
+      // حُذفت محليًا سابقًا (رسالة بعينها أو محادثة كاملة حتى وقت معيّن): لا تعد.
+      final tomb = await (_db.select(_db.deletedMessagesTable)..where((t) => t.id.equals(m.id))).getSingleOrNull();
+      if (tomb != null) return false;
+      final cleared =
+          await (_db.select(_db.clearedChatsTable)..where((t) => t.conversationId.equals(m.conversationId))).getSingleOrNull();
+      if (cleared != null && m.createdAt.millisecondsSinceEpoch <= cleared.clearedAt) return false;
 
       await _db.into(_db.messagesTable).insert(
             MessagesTableCompanion.insert(

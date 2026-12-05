@@ -2,7 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/permissions/permission_rationale.dart';
+import '../../core/providers.dart' show sharedPrefsProvider;
 import '../../core/router/routes.dart';
+import '../../core/widgets/state_views.dart';
 import '../../domain/call_log.dart';
 import '../../domain/conversation_ids.dart';
 import '../../domain/entities/call.dart';
@@ -26,10 +29,10 @@ class CallHistoryScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: Text(l.callHistory)),
       body: logs.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => Center(child: Text(l.errUnknown)),
+        loading: () => const AppSkeletonList(),
+        error: (_, __) => AppErrorState(message: l.errUnknown, onRetry: () => ref.invalidate(callLogsProvider)),
         data: (items) => items.isEmpty
-            ? Center(child: Text(l.noCalls))
+            ? AppEmptyState(icon: Icons.call_outlined, title: l.noCalls)
             : ListView.separated(
                 itemCount: items.length,
                 separatorBuilder: (_, __) => const Divider(height: 1),
@@ -48,6 +51,8 @@ class _CallHistoryTile extends ConsumerWidget {
   Future<void> _callBack(BuildContext context, WidgetRef ref, String peerId, CallType type) async {
     final controller = ref.read(callControllerProvider);
     if (controller == null) return;
+    final proceed = await confirmCallRationales(context, PrefsRationaleSeenStore(ref.read(sharedPrefsProvider)), video: type == CallType.video);
+    if (!proceed || !context.mounted) return;
     final ok = await controller.startCall(peerId, type);
     if (!ok && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).callFailed)));

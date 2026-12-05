@@ -7,13 +7,14 @@ import '../../core/widgets/feedback.dart';
 import '../../domain/entities/message.dart';
 import '../../domain/entities/message_status.dart';
 
-enum MessageAction { reply, copy, info }
+enum MessageAction { reply, copy, info, delete }
 
 /// الإجراءات المتاحة لرسالة. رسائل المكالمات لا إجراءات لها، والنسخ لا يظهر بلا نص.
-List<MessageAction> availableActions(Message m) {
+/// الحذف («حذف لدي») يظهر فقط إن وُفّر [canDelete] (الشاشة التي تدعمه).
+List<MessageAction> availableActions(Message m, {bool canDelete = false}) {
   if (m.type == MessageType.call) return const [];
   final hasText = (m.body ?? '').trim().isNotEmpty;
-  return [MessageAction.reply, if (hasText) MessageAction.copy, MessageAction.info];
+  return [MessageAction.reply, if (hasText) MessageAction.copy, MessageAction.info, if (canDelete) MessageAction.delete];
 }
 
 class _Strs {
@@ -25,6 +26,10 @@ class _Strs {
   String get copy => ar ? 'نسخ' : 'Copy';
   String get info => ar ? 'معلومات الرسالة' : 'Message info';
   String get copied => ar ? 'تم النسخ' : 'Copied';
+  String get delete => ar ? 'حذف لدي' : 'Delete for me';
+  String get deleteTitle => ar ? 'حذف الرسالة؟' : 'Delete message?';
+  String get deleteBody => ar ? 'ستُحذف من هذا الجهاز فقط ولن تُحذف عند الطرف الآخر.' : 'It will be deleted from this device only, not for the other person.';
+  String get deleteConfirm => ar ? 'حذف' : 'Delete';
   String get status => ar ? 'الحالة' : 'Status';
   String get via => ar ? 'عبر' : 'Via';
   String get created => ar ? 'أُنشئت' : 'Created';
@@ -69,8 +74,9 @@ Future<void> showMessageActions(
   BuildContext context, {
   required Message message,
   required VoidCallback onReply,
+  Future<void> Function()? onDelete,
 }) async {
-  final actions = availableActions(message);
+  final actions = availableActions(message, canDelete: onDelete != null);
   if (actions.isEmpty) return;
   final lang = Localizations.localeOf(context).languageCode;
   final s = _Strs.of(lang);
@@ -82,6 +88,7 @@ Future<void> showMessageActions(
           MessageAction.reply => AppSheetAction(value: a, label: s.reply, icon: Icons.reply),
           MessageAction.copy => AppSheetAction(value: a, label: s.copy, icon: Icons.copy_outlined),
           MessageAction.info => AppSheetAction(value: a, label: s.info, icon: Icons.info_outline),
+          MessageAction.delete => AppSheetAction(value: a, label: s.delete, icon: Icons.delete_outline, destructive: true),
         },
     ],
   );
@@ -94,6 +101,15 @@ Future<void> showMessageActions(
       if (context.mounted) showAppSnack(context, s.copied, kind: AppSnackKind.success);
     case MessageAction.info:
       await showMessageInfo(context, message);
+    case MessageAction.delete:
+      final ok = await showConfirmDialog(
+        context,
+        title: s.deleteTitle,
+        message: s.deleteBody,
+        confirmLabel: s.deleteConfirm,
+        destructive: true,
+      );
+      if (ok) await onDelete?.call();
   }
 }
 

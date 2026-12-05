@@ -27,8 +27,11 @@ abstract class ChatLocalStore {
   /// يحدّث عنوان المجموعة وأعضاءها ومشرفيها. لا يفعل شيئًا إن لم توجد المحادثة.
   Future<void> updateGroupInfo(String id, {required String title, required List<String> memberIds, required List<String> adminIds});
 
-  /// يحذف المحادثة (مع رسائلها ومرفقاتها) محليًا.
+  /// يحذف المحادثة (مع رسائلها ومرفقاتها) محليًا، ويسجّل وقت الحذف كي لا تعود رسائلها القديمة عند المزامنة.
   Future<void> deleteConversation(String id);
+
+  /// «حذف لدي»: يحذف رسالة واحدة (ومرفقاتها) محليًا ويمنع عودتها عند المزامنة، ويحدّث آخر رسالة في المحادثة.
+  Future<void> deleteMessage(String id);
 
   Future<AppUser?> getUser(String uid);
   Future<void> upsertUser(AppUser user);
@@ -55,4 +58,10 @@ abstract class ChatLocalStore {
 
   /// يضبط حالة كتم محادثة محلية (يتبع السحابة، انظر MuteService).
   Future<void> setMuted(String conversationId, bool muted);
+
+  /// تثبيت/إلغاء تثبيت محادثة (محلي لهذا الجهاز فقط).
+  Future<void> setPinned(String conversationId, bool pinned, {DateTime? at});
+
+  /// أرشفة/إلغاء أرشفة محادثة (محلي لهذا الجهاز فقط).
+  Future<void> setArchived(String conversationId, bool archived);
 }

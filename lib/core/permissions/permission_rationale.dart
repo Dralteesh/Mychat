@@ -146,3 +146,12 @@ Future<bool> confirmOpenSettings(BuildContext context, RationaleKind kind) async
   );
   return open ?? false;
 }
+
+/// شروح المكالمة قبل بدئها: الميكروفون دائمًا، والكاميرا إضافةً لمكالمة الفيديو.
+/// يعيد false إن رفض المستخدم أيًّا منها («ليس الآن»).
+Future<bool> confirmCallRationales(BuildContext context, RationaleSeenStore store, {required bool video}) async {
+  if (!await confirmRationale(context, RationaleKind.microphone, store)) return false;
+  if (!video) return true;
+  if (!context.mounted) return false;
+  return confirmRationale(context, RationaleKind.camera, store);
+}
