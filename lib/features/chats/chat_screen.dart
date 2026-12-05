@@ -20,6 +20,11 @@ import '../calls/call_providers.dart';
 import 'attachment_views.dart';
 import 'call_log_tile.dart';
 import 'chat_format.dart';
+import 'date_separator.dart';
+import 'draft_autosaver.dart';
+import 'draft_providers.dart';
+import 'message_actions.dart';
+import 'scroll_to_latest.dart';
 import 'chat_providers.dart';
 import 'chats_screen.dart' show peerLabel;
 import '../push/push_providers.dart' show muteServiceProvider;
@@ -40,6 +45,10 @@ class ChatScreen extends ConsumerStatefulWidget {
 class _ChatScreenState extends ConsumerState<ChatScreen> {
   final _input = TextEditingController();
   final _actions = ComposerActions();
+  final _scroll = ScrollController();
+  final _newCounter = NewMessageCounter();
+  bool _away = false;
+  DraftAutosaver? _draft;
   SyncEngine? _engine;
 
   Message? _replyTo;
@@ -54,6 +63,28 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     _engine = ref.read(syncEngineProvider);
     _engine?.setActiveConversation(widget.conversationId);
     _engine?.markRead(widget.conversationId);
+    _scroll.addListener(_onScroll);
+    _draft = DraftAutosaver(store: ref.read(draftStoreProvider), conversationId: widget.conversationId);
+    _draft!.restore().then((text) {
+      // لا نكتب فوق ما بدأ المستخدم يكتبه قبل وصول المسودة.
+      if (!mounted || text == null || _input.text.isNotEmpty) return;
+      _input.text = text;
+      _input.selection = TextSelection.collapsed(offset: text.length);
+    });
+    _input.addListener(() => _draft?.onChanged(_input.text));
+  }
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final away = isAwayFromLatest(_scroll.offset);
+    if (away == _away) return;
+    if (!away) _newCounter.reset();
+    setState(() => _away = away);
+  }
+
+  void _jumpToLatest() {
+    if (!_scroll.hasClients) return;
+    _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
   }
 
   @override
@@ -67,6 +98,8 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         await r.dispose();
       }());
     }
+    _draft?.flush();
+    _scroll.dispose();
     _input.dispose();
     super.dispose();
   }
@@ -83,6 +116,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     if (chats == null || text.trim().isEmpty) return;
     final replyId = _replyTo?.id;
     _input.clear();
+    await _draft?.clear();
     setState(() => _replyTo = null);
     await chats.sendText(widget.conversationId, text, replyToId: replyId);
   }
@@ -278,6 +312,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
         ? ((conv!.title ?? '').isEmpty ? '…' : conv.title!)
         : (peerId == null ? '…' : peerLabel(ref.watch(userProvider(peerId))));
     final messages = ref.watch(messagesProvider(widget.conversationId)).valueOrNull ?? const <Message>[];
+    ref.listen(messagesProvider(widget.conversationId), (_, next) {
+      final list = next.valueOrNull;
+      if (list == null) return;
+      final jump = _newCounter.onMessages([for (final m in list) MsgRef(m.id, m.senderId)], me: me, away: _away);
+      if (jump) WidgetsBinding.instance.addPostFrameCallback((_) => _jumpToLatest());
+      if (mounted) setState(() {});
+    });
     final byId = {for (final m in messages) m.id: m};
     final canCall = peerId != null && ref.watch(callControllerProvider) != null;
 
@@ -315,21 +356,36 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
           Expanded(
             child: messages.isEmpty
                 ? Center(child: Text(l.noMessages))
-                : ListView.builder(
+                : Stack(
+                    children: [
+                      ListView.builder(
+                    controller: _scroll,
                     reverse: true,
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                     itemCount: messages.length,
                     itemBuilder: (_, i) {
                       final m = messages[messages.length - 1 - i];
-                      return _Bubble(
+                      final older = i + 1 < messages.length ? messages[messages.length - 2 - i] : null;
+                      return WithDateHeader(
+                        current: m.createdAt,
+                        older: older?.createdAt,
+                        child: _Bubble(
                         message: m,
                         mine: m.senderId == me,
                         showSender: isGroup,
                         replied: m.replyToId == null ? null : byId[m.replyToId],
                         onRetry: m.status == MessageStatus.failed ? () => chats?.retry(m.id) : null,
                         onReply: () => setState(() => _replyTo = m),
+                        ),
                       );
                     },
+                  ),
+                      PositionedDirectional(
+                        end: 12,
+                        bottom: 12,
+                        child: ScrollToLatestButton(visible: _away, count: _newCounter.pending, onPressed: _jumpToLatest),
+                      ),
+                    ],
                   ),
           ),
           if (_replyTo != null)
@@ -474,7 +530,7 @@ class _Bubble extends StatelessWidget {
       alignment: mine ? AlignmentDirectional.centerEnd : AlignmentDirectional.centerStart,
       child: GestureDetector(
         onTap: onRetry,
-        onLongPress: onReply,
+        onLongPress: () => showMessageActions(context, message: message, onReply: onReply),
         child: Container(
           margin: const EdgeInsets.symmetric(vertical: 3),
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
