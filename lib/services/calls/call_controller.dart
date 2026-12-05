@@ -69,6 +69,7 @@ class CallController {
   Timer? _ringTimer;
   Timer? _restartTimer;
   int _restartAttempts = 0;
+  bool _answeredSinceRequest = false; // وصل جواب آخر offer: ننتظر ICE بدل إعادة الطلب
   int _pendingRestartSeq = 0; // المتصل: آخر offer أرسله وينتظر جوابه
   int _appliedAnswerSeq = 0; // المتصل: آخر answer طُبّق
   int _handledRestartSeq = 0; // المستقبِل: آخر offer أُجيب عليه
@@ -198,6 +199,7 @@ class CallController {
         if (_snap.reconnecting) _emit(_snap.copyWith(reconnecting: false));
         _restartTimer?.cancel();
         _restartAttempts = 0;
+        _answeredSinceRequest = false;
       } else if (c == EngineConnection.disconnected) {
         // انقطاع بعد الاتصال فقط؛ قبله يبقى «جارٍ الربط». الفشل النهائي يأتي من المحرّك بعد المهلة.
         if (_snap.phase == CallPhase.connected && !_snap.reconnecting) _emit(_snap.copyWith(reconnecting: true));
@@ -241,6 +243,7 @@ class CallController {
     _restartTimer = Timer(restartDelay, () {
       // عاد الاتصال أو انتهت المكالمة خلال الانتظار: لا حاجة.
       if (_snap.session?.id != callId || !_snap.reconnecting) return;
+      if (_answeredSinceRequest) return; // أُجيب على آخر offer: ننتظر نتيجة ICE
       unawaited(_requestRestart(callId));
     });
   }
@@ -252,6 +255,7 @@ class CallController {
       final offer = await engine.createRestartOffer();
       final seq = ++_pendingRestartSeq;
       await gateway.requestRestart(callId, seq, offer);
+      _answeredSinceRequest = false;
     } catch (_) {
       // فشل المحاولة لا ينهي المكالمة: المحرّك يحسم الفشل بعد المهلة، وتُعاد المحاولة أدناه.
     }
@@ -269,6 +273,7 @@ class CallController {
       // يطابق آخر offer أرسلناه فقط (جواب متأخر لمحاولة سابقة يُتجاهل) ولا يُطبَّق مرتين.
       if (answer != null && _pendingRestartSeq > _appliedAnswerSeq && s.restartAnswerSeq == _pendingRestartSeq) {
         _appliedAnswerSeq = _pendingRestartSeq;
+        _answeredSinceRequest = true;
         unawaited(_applyRestartAnswer(answer));
       }
     } else {
@@ -330,10 +335,12 @@ class CallController {
     _pendingRestartSeq = 0;
     _appliedAnswerSeq = 0;
     _handledRestartSeq = 0;
-    for (final s in _subs) {
+    // نسخة: الإلغاء ينتظر، وقد تُضاف اشتراكات أو يُستدعى التنظيف ثانية أثناءه.
+    final subs = List<StreamSubscription<dynamic>>.of(_subs);
+    _subs.clear();
+    for (final s in subs) {
       await s.cancel();
     }
-    _subs.clear();
     final id = _snap.session?.id;
     await engine.close();
     if (id != null && _isCaller) {

@@ -2,7 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
+import '../../data/local/database_wipe.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../../services/media/local_files.dart';
+import '../../services/privacy/local_data_wiper.dart';
+import '../identity/sign_key_providers.dart' show signingKeyServiceProvider;
+import '../profile/profile_done_controller.dart';
 import '../push/push_providers.dart';
 import 'settings_controller.dart';
 import 'sign_out_service.dart';
@@ -11,6 +16,15 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
   return SignOutService(
     unregisterDevice: () async => ref.read(deviceRegistrationProvider)?.unregister(),
     signOut: () => ref.read(authGatewayProvider).signOut(),
+    wipeLocalData: LocalDataWiper(
+      clearDatabase: () => clearAllTables(ref.read(databaseProvider)),
+      clearKeys: () async {
+        await ref.read(identityKeyServiceProvider).clear();
+        await ref.read(signingKeyServiceProvider).clear();
+      },
+      clearFiles: IoLocalFiles.deleteAll,
+      clearPrefs: () => ref.read(profileDoneProvider.notifier).clear(),
+    ).wipe,
   );
 });
 
@@ -68,22 +82,40 @@ class SettingsScreen extends ConsumerWidget {
   }
 
   Future<void> _confirmSignOut(BuildContext context, WidgetRef ref, AppLocalizations l) async {
+    var wipe = true; // المسح هو الافتراضي: الأحوط لخصوصية جهاز يستعمله غيرك لاحقًا.
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(l.signOut),
-        content: Text(l.signOutConfirm),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.cancel)),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(l.signOut)),
-        ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          title: Text(l.signOut),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(l.signOutConfirm),
+              const SizedBox(height: 8),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: wipe,
+                onChanged: (v) => setState(() => wipe = v ?? false),
+                title: Text(l.signOutWipe),
+                subtitle: wipe ? Text(l.signOutWipeWarning) : null,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(l.cancel)),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(l.signOut)),
+          ],
+        ),
       ),
     );
     if (ok != true || !context.mounted) return;
     final messenger = ScaffoldMessenger.of(context);
     try {
       // بعد الخروج يعيد الموجّه التوجيه تلقائيًا إلى شاشة الدخول.
-      await ref.read(signOutServiceProvider).signOut();
+      await ref.read(signOutServiceProvider).signOut(wipe: wipe);
     } catch (_) {
       messenger.showSnackBar(SnackBar(content: Text(l.errSignOut)));
     }

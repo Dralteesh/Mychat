@@ -174,7 +174,7 @@
   "callLogFailed": "Call failed",
   "callReconnecting": "Reconnecting…",
   "signOut": "Sign out",
-  "signOutConfirm": "Notifications will stop reaching this device. Your chats and keys stay on the device so you can return to them when you sign in with the same account.",
+  "signOutConfirm": "Notifications will stop reaching this device.",
   "errSignOut": "Couldn't sign out. Please try again.",
   "callStartVideo": "Video call",
   "callCameraOn": "Turn camera on",
@@ -183,5 +183,7 @@
   "callHistory": "Calls",
   "noCalls": "No calls yet",
   "callBackAudio": "Voice call",
-  "callBackVideo": "Video call"
+  "callBackVideo": "Video call",
+  "signOutWipe": "Erase this device's data",
+  "signOutWipeWarning": "Chats, files and keys stored here are deleted. Old messages can't be read after signing in again because the encryption key is deleted. Turn this off only if you will return with the same account and nobody else uses this device."
 }

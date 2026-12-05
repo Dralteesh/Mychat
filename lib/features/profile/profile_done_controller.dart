@@ -10,6 +10,12 @@ class ProfileDoneController extends StateNotifier<Set<String>> {
   final SharedPreferences _prefs;
   static const _key = 'profile.doneUids';
 
+  /// عند مسح بيانات الجهاز: كل الحسابات تعود لإعداد الملف الشخصي (تُولَّد مفاتيح جديدة).
+  Future<void> clear() async {
+    state = const <String>{};
+    await _prefs.remove(_key);
+  }
+
   Future<void> markDone(String uid) async {
     state = {...state, uid};
     await _prefs.setStringList(_key, state.toList());

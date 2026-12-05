@@ -38,7 +38,8 @@ final callEngineProvider = Provider<CallEngine?>((ref) {
 /// مصدر الفيديو (نفس المحرّك) إن كان يدعمه.
 final callVideoSourceProvider = Provider<CallVideoSource?>((ref) {
   final engine = ref.watch(callEngineProvider);
-  return engine is CallVideoSource ? engine : null;
+  if (engine is CallVideoSource) return engine as CallVideoSource; // ignore: unnecessary_cast
+  return null;
 });
 
 /// يتجدد عند تغيّر مجاري الفيديو أو حالة الكاميرا، لتُعاد بناء شاشة المكالمة.

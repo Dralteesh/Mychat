@@ -28,7 +28,7 @@ final nearbyLinkProvider = Provider<NearbyConnectionsLink?>((ref) {
 
 /// موجّه الـMesh. الاستدعاءات نحو المزامن كسولة (`ref.read` داخل الدوال) لتفادي دورة اعتماد:
 /// المزامن يرسل عبر الموجّه، والموجّه يسلّم الوارد للمزامن.
-final meshRouterProvider = Provider<MeshRouter?>((ref) {
+final Provider<MeshRouter?> meshRouterProvider = Provider<MeshRouter?>((ref) {
   final uid = ref.watch(myUidProvider);
   final link = ref.watch(nearbyLinkProvider);
   if (uid == null || link == null) return null;

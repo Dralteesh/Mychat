@@ -72,7 +72,7 @@ final mediaDownloaderProvider = Provider<MediaDownloader?>((ref) {
 });
 
 /// المزامن يعمل فقط لمستخدم مسجّل أكمل ملفه (أي أن مفاتيحه جاهزة).
-final syncEngineProvider = Provider<SyncEngine?>((ref) {
+final Provider<SyncEngine?> syncEngineProvider = Provider<SyncEngine?>((ref) {
   if (!ref.watch(firebaseReadyProvider)) return null;
   final uid = ref.watch(myUidProvider);
   if (uid == null) return null;

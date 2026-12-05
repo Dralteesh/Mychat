@@ -20,6 +20,13 @@ abstract class LocalFiles {
 }
 
 class IoLocalFiles implements LocalFiles {
+  /// يحذف مجلد الوسائط كله (تسجيل الخروج مع مسح بيانات الجهاز).
+  static Future<void> deleteAll() async {
+    final base = await getApplicationDocumentsDirectory();
+    final d = Directory(p.join(base.path, 'media'));
+    if (await d.exists()) await d.delete(recursive: true);
+  }
+
   Future<Directory> _dir() async {
     final base = await getApplicationDocumentsDirectory();
     final d = Directory(p.join(base.path, 'media'));

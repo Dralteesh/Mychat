@@ -1,6 +1,7 @@
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mychat/data/local/database.dart';
+import 'package:mychat/data/local/database_wipe.dart';
 import 'package:mychat/data/local/drift_chat_local_store.dart';
 import 'package:mychat/domain/entities/attachment.dart';
 import 'package:mychat/domain/entities/conversation.dart';
@@ -49,6 +50,18 @@ void main() {
     final logs = await store.watchCallLogs().first;
     expect(logs.map((m) => m.id), ['call-2', 'call-1']);
     expect(logs.every((m) => m.type == MessageType.call), isTrue);
+  });
+
+  test('مسح كل الجداول يترك القاعدة فارغة وصالحة للاستعمال', () async {
+    await store.insertMessageIfAbsent(msg('m1', 1), incoming: true);
+    await store.upsertUser(const AppUser(uid: 'b', displayName: 'ب', phone: '+1', publicKey: 'k'));
+    await clearAllTables(db);
+
+    expect(await store.getMessage('m1'), isNull);
+    expect(await store.getConversation('a_b'), isNull);
+    expect(await store.getUser('b'), isNull);
+    await store.upsertConversation(id: 'a_b', kind: ConversationKind.direct, memberIds: ['a', 'b']);
+    expect(await store.getConversation('a_b'), isNotNull);
   });
 
   test('إدراج مرة واحدة فقط (منع التكرار)', () async {

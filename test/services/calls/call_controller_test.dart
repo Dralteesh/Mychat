@@ -137,7 +137,8 @@ void main() {
         myUid: 'b',
         gateway: net,
         engine: bEngine,
-        ringTimeout: const Duration(milliseconds: 80),
+        // أطول من المتصل كي يحسم المتصل الفوات أولًا (لا سباق بين مؤقتين متساويين).
+        ringTimeout: const Duration(milliseconds: 400),
         restartDelay: const Duration(milliseconds: 20));
     net.incomingCalls('b').listen(b.onIncoming);
   });

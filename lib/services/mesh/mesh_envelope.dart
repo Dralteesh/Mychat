@@ -138,16 +138,17 @@ class MeshEnvelope {
       throw const MeshEnvelopeException('not json');
     }
     if (raw is! Map<String, dynamic>) throw const MeshEnvelopeException('not an object');
+    final Map<String, dynamic> obj = raw; // نسخة مُرقّاة: الإغلاقات أدناه لا تحتفظ بترقية raw
 
     String str(String k, {bool required = true}) {
-      final x = raw[k];
+      final x = obj[k];
       if (x is String && (x.isNotEmpty || !required)) return x;
       if (x == null && !required) return '';
       throw MeshEnvelopeException('bad field $k');
     }
 
     int integer(String k) {
-      final x = raw[k];
+      final x = obj[k];
       if (x is int) return x;
       throw MeshEnvelopeException('bad field $k');
     }
