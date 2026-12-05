@@ -34,3 +34,23 @@ DbOpenPlan decideDbOpenPlan({
   if (isPlainSqliteHeader(header)) return DbOpenPlan.migratePlaintext;
   return hasKey ? DbOpenPlan.openEncrypted : DbOpenPlan.keyLost;
 }
+
+/// خطوات استرداد ترحيل انقطع (انقطاع التيار أو إغلاق التطبيق وسطه). منطق خالص.
+enum DbRecoveryAction { deleteTemp, restoreBackup, deleteBackup }
+
+/// الترحيل: يُكتب `.enc` ثم يُتحقَّق منه، ثم الأصل ← `.bak`، ثم `.enc` ← الأصل، ثم يُحذف `.bak`.
+/// الترتيب في القائمة هو ترتيب التنفيذ.
+List<DbRecoveryAction> planMigrationRecovery({
+  required bool finalExists,
+  required bool tempExists,
+  required bool backupExists,
+}) {
+  final out = <DbRecoveryAction>[];
+  if (tempExists) out.add(DbRecoveryAction.deleteTemp); // ناقص دائمًا: الاكتمال يعني إعادة تسميته
+  if (!finalExists && backupExists) {
+    out.add(DbRecoveryAction.restoreBackup); // انقطع بين النقلتين: نعيد الأصل ثم يُعاد الترحيل
+  } else if (finalExists && backupExists) {
+    out.add(DbRecoveryAction.deleteBackup); // اكتمل الترحيل ولم يُحذف النسخ الاحتياطي
+  }
+  return out;
+}
