@@ -49,12 +49,22 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
   /// مؤقتات إغلاق إشعارات «تراجع» الجارية (تُلغى عند التخلص من الشاشة).
   final _undoTimers = <Timer>{};
 
+  /// حذف محادثات بانتظار انتهاء مهلة التراجع: مؤقّت التنفيذ ودالة التنفيذ (تُستدعى فورًا عند مغادرة الشاشة).
+  /// التنفيذ مستقل عن حياة الإشعار نفسه، فلا يتعلّق بتوقيت إغلاقه ولا باستبداله بإشعار آخر.
+  final _pendingCommits = <String, ({Timer timer, Future<void> Function() finalize})>{};
+
   @override
   void dispose() {
     for (final t in _undoTimers) {
       t.cancel();
     }
     _undoTimers.clear();
+    // مغادرة الشاشة تُنهي مهلة التراجع: تُنفَّذ الحذوفات المعلّقة فورًا بدل ضياعها.
+    for (final p in _pendingCommits.values) {
+      p.timer.cancel();
+      unawaited(p.finalize());
+    }
+    _pendingCommits.clear();
     _query.dispose();
     super.dispose();
   }
@@ -68,7 +78,8 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
     late final Timer timer;
     timer = Timer(_undoWindow, () {
       _undoTimers.remove(timer);
-      if (!closed) controller.close();
+      // hideCurrentSnackBar آمن حتى لو كان الإشعار يُغلق الآن (بعكس controller.close الذي يتحقق بـassert).
+      if (!closed) messenger.hideCurrentSnackBar();
     });
     _undoTimers.add(timer);
     controller.closed.whenComplete(() {
@@ -79,23 +90,38 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
     return controller;
   }
 
-  /// حذف محادثة فردية لهذا الجهاز فقط مع «تراجع». الحذف الفعلي بعد إغلاق الإشعار دون تراجع.
+  /// حذف محادثة فردية لهذا الجهاز فقط مع «تراجع». تُخفى فورًا، وتُحذف فعليًا بعد [_undoWindow]
+  /// ما لم يضغط المستخدم «تراجع».
   void _deleteWithUndo(Conversation c) {
     final store = ref.read(chatLocalStoreProvider);
     final s = ChatListStrings.of(Localizations.localeOf(context).languageCode);
     setState(() => _pendingDelete.add(c.id));
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
+
+    Future<void> finalize() => store.deleteConversation(c.id);
+
+    Future<void> commit() async {
+      _pendingCommits.remove(c.id);
+      await finalize();
+      if (mounted) setState(() => _pendingDelete.remove(c.id));
+    }
+
+    _pendingCommits[c.id] = (timer: Timer(_undoWindow, commit), finalize: finalize);
+
     _showUndoSnack(
       messenger,
       SnackBar(
         content: Text(s.deleted),
-        action: SnackBarAction(label: s.undo, onPressed: () {}),
+        action: SnackBarAction(
+          label: s.undo,
+          onPressed: () {
+            _pendingCommits.remove(c.id)?.timer.cancel();
+            if (mounted) setState(() => _pendingDelete.remove(c.id));
+          },
+        ),
       ),
-    ).closed.then((reason) async {
-      if (reason != SnackBarClosedReason.action) await store.deleteConversation(c.id);
-      if (mounted) setState(() => _pendingDelete.remove(c.id));
-    });
+    );
   }
 
   /// خيارات المحادثة (ضغط مطوّل): تثبيت وأرشفة، محليان لهذا الجهاز.

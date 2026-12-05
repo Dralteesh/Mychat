@@ -4,6 +4,7 @@ import 'package:mychat/data/local/database.dart';
 import 'package:mychat/data/local/drift_chat_local_store.dart';
 import 'package:mychat/domain/entities/conversation.dart';
 import 'package:mychat/domain/entities/message.dart';
+import 'package:mychat/domain/entities/message_status.dart';
 
 /// يتطلب sqlite3 ومولّد Drift كما في CI.
 void main() {
