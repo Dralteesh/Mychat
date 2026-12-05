@@ -131,9 +131,10 @@ class FirestoreChatGateway implements RemoteChatGateway {
   }) {
     final batch = _db.batch();
     for (final id in messageIds) {
-      batch.update(_db.doc(FirestorePaths.message(conversationId, id)), <Object, Object?>{
-        FieldPath(['deliveredTo', uid]): FieldValue.serverTimestamp(),
-        if (read) FieldPath(['readBy', uid]): FieldValue.serverTimestamp(),
+      batch.update(_db.doc(FirestorePaths.message(conversationId, id)), {
+        // WriteBatch.update يقبل مفاتيح نصية فقط: المسار المنقوط يحدّث الحقل المتداخل لهذا المستخدم وحده.
+        'deliveredTo.$uid': FieldValue.serverTimestamp(),
+        if (read) 'readBy.$uid': FieldValue.serverTimestamp(),
       });
     }
     return batch.commit();

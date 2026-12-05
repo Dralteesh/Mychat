@@ -251,11 +251,11 @@ class CallController {
   Future<void> _requestRestart(String callId) async {
     if (_restartAttempts >= CallConstants.maxIceRestarts) return;
     _restartAttempts++;
+    _answeredSinceRequest = false; // قبل الإرسال: الجواب قد يصل قبل عودة await
     try {
       final offer = await engine.createRestartOffer();
       final seq = ++_pendingRestartSeq;
       await gateway.requestRestart(callId, seq, offer);
-      _answeredSinceRequest = false;
     } catch (_) {
       // فشل المحاولة لا ينهي المكالمة: المحرّك يحسم الفشل بعد المهلة، وتُعاد المحاولة أدناه.
     }

@@ -32,7 +32,10 @@ class MediaDownloader {
 
   /// يعيد المسار المحلي (موجودًا أو بعد التنزيل). يرمي [MediaUnavailable] أو خطأ شبكة مؤقتًا.
   Future<String> ensureLocal(Attachment a) {
-    return _inFlight[a.id] ??= _run(a).whenComplete(() => _inFlight.remove(a.id));
+    // الكتلة {} مقصودة: إعادة Future من whenComplete تجعله ينتظر نفسه فيتعلّق للأبد.
+    return _inFlight[a.id] ??= _run(a).whenComplete(() {
+      _inFlight.remove(a.id);
+    });
   }
 
   Future<String> _run(Attachment a) async {
