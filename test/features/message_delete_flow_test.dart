@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mychat/domain/entities/message.dart';
+import 'package:mychat/domain/entities/message_status.dart';
 import 'package:mychat/features/chats/message_actions.dart';
 
 final _m = Message(

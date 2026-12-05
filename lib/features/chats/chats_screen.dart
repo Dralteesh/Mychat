@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -41,10 +43,40 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
   /// محادثات مخفية مؤقتًا بانتظار انتهاء مهلة «تراجع» ثم تُحذف محليًا.
   final _pendingDelete = <String>{};
 
+  /// مدة بقاء إشعار «تراجع» قبل التنفيذ الفعلي.
+  static const _undoWindow = Duration(seconds: 4);
+
+  /// مؤقتات إغلاق إشعارات «تراجع» الجارية (تُلغى عند التخلص من الشاشة).
+  final _undoTimers = <Timer>{};
+
   @override
   void dispose() {
+    for (final t in _undoTimers) {
+      t.cancel();
+    }
+    _undoTimers.clear();
     _query.dispose();
     super.dispose();
+  }
+
+  /// يعرض إشعارًا بإجراء «تراجع» ويغلقه بعد [_undoWindow].
+  /// SnackBar الذي له إجراء لا يُغلق تلقائيًا في Flutter الحديث (persist افتراضيًا)،
+  /// وكان ذلك يُبقي المحادثة مخفية ولا يحذفها. الإغلاق الصريح يجعل السلوك ثابتًا عبر الإصدارات.
+  ScaffoldFeatureController<SnackBar, SnackBarClosedReason> _showUndoSnack(ScaffoldMessengerState messenger, SnackBar bar) {
+    final controller = messenger.showSnackBar(bar);
+    var closed = false;
+    late final Timer timer;
+    timer = Timer(_undoWindow, () {
+      _undoTimers.remove(timer);
+      if (!closed) controller.close();
+    });
+    _undoTimers.add(timer);
+    controller.closed.whenComplete(() {
+      closed = true;
+      timer.cancel();
+      _undoTimers.remove(timer);
+    });
+    return controller;
   }
 
   /// حذف محادثة فردية لهذا الجهاز فقط مع «تراجع». الحذف الفعلي بعد إغلاق الإشعار دون تراجع.
@@ -54,13 +86,13 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
     setState(() => _pendingDelete.add(c.id));
     final messenger = ScaffoldMessenger.of(context);
     messenger.hideCurrentSnackBar();
-    messenger
-        .showSnackBar(SnackBar(
-          content: Text(s.deleted),
-          action: SnackBarAction(label: s.undo, onPressed: () {}),
-        ))
-        .closed
-        .then((reason) async {
+    _showUndoSnack(
+      messenger,
+      SnackBar(
+        content: Text(s.deleted),
+        action: SnackBarAction(label: s.undo, onPressed: () {}),
+      ),
+    ).closed.then((reason) async {
       if (reason != SnackBarClosedReason.action) await store.deleteConversation(c.id);
       if (mounted) setState(() => _pendingDelete.remove(c.id));
     });
@@ -94,12 +126,14 @@ class _ChatsScreenState extends ConsumerState<ChatsScreen> {
       // الأرشفة تفكّ التثبيت كي لا تعود المحادثة مثبّتة عند إلغاء الأرشفة.
       await store.setArchived(c.id, true);
       if (c.isPinned) await store.setPinned(c.id, false);
-      messenger
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(
+      messenger.hideCurrentSnackBar();
+      _showUndoSnack(
+        messenger,
+        SnackBar(
           content: Text(o.archivedDone),
           action: SnackBarAction(label: o.undo, onPressed: () => store.setArchived(c.id, false)),
-        ));
+        ),
+      );
     }
   }
 
