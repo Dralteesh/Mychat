@@ -185,5 +185,8 @@
   "callBackAudio": "Voice call",
   "callBackVideo": "Video call",
   "signOutWipe": "Erase this device's data",
-  "signOutWipeWarning": "Chats, files and keys stored here are deleted. Old messages can't be read after signing in again because the encryption key is deleted. Turn this off only if you will return with the same account and nobody else uses this device."
+  "signOutWipeWarning": "Chats, files and keys stored here are deleted. Old messages can't be read after signing in again because the encryption key is deleted. Turn this off only if you will return with the same account and nobody else uses this device.",
+  "editProfile": "Edit profile",
+  "profileSaved": "Profile saved",
+  "phoneReadOnly": "Your phone number can't be changed here."
 }

@@ -13,6 +13,7 @@ import '../../features/groups/group_info_screen.dart';
 import '../../features/groups/new_group_screen.dart';
 import '../../features/onboarding/onboarding_controller.dart';
 import '../../features/onboarding/onboarding_screen.dart';
+import '../../features/profile/edit_profile_screen.dart';
 import '../../features/profile/profile_done_controller.dart';
 import '../../features/profile/profile_setup_screen.dart';
 import '../../features/settings/settings_screen.dart';
@@ -71,6 +72,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: Routes.onboarding, builder: (_, __) => const OnboardingScreen()),
       GoRoute(path: Routes.login, builder: (_, __) => const LoginScreen()),
       GoRoute(path: Routes.profileSetup, builder: (_, __) => const ProfileSetupScreen()),
+      GoRoute(path: Routes.editProfile, builder: (_, __) => const EditProfileScreen()),
       GoRoute(path: Routes.newChat, builder: (_, __) => const NewChatScreen()),
       GoRoute(path: Routes.newGroup, builder: (_, __) => const NewGroupScreen()),
       GoRoute(path: Routes.groupInfo, builder: (_, s) => GroupInfoScreen(groupId: s.pathParameters['id']!)),

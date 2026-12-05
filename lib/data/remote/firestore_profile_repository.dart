@@ -4,7 +4,7 @@ import '../../domain/entities/user.dart';
 import '../../domain/repositories/profile_repository.dart';
 import 'firestore_paths.dart';
 
-class FirestoreProfileRepository implements ProfileRepository {
+class FirestoreProfileRepository implements ProfileRepository, ProfileEditGateway {
   FirestoreProfileRepository([FirebaseFirestore? db]) : _db = db ?? FirebaseFirestore.instance;
 
   final FirebaseFirestore _db;
@@ -40,6 +40,11 @@ class FirestoreProfileRepository implements ProfileRepository {
       },
       SetOptions(merge: true),
     );
+  }
+
+  @override
+  Future<void> updateFields(String uid, {required String displayName, required String about}) {
+    return _db.doc(FirestorePaths.user(uid)).set({'displayName': displayName, 'about': about}, SetOptions(merge: true));
   }
 
   @override

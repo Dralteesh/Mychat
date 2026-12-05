@@ -1,7 +1,7 @@
 name: mychat
 description: تطبيق مراسلة offline-first مع Nearby/Mesh ومكالمات WebRTC.
 publish_to: none
-version: 0.7.0+29
+version: 0.7.0+31
 
 environment:
   sdk: ">=3.4.0 <4.0.0"

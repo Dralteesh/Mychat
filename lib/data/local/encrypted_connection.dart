@@ -10,6 +10,7 @@ import 'package:sqlite3/open.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import '../../services/privacy/db_key_service.dart';
+import 'db_files.dart';
 import 'db_file_format.dart';
 
 /// ربط SQLCipher بدل مكتبة SQLite العادية على أندرويد. يُستدعى في كل خيط (isolate) يفتح القاعدة.
@@ -21,10 +22,21 @@ void useSqlCipher() {
 /// - لا ملف: تُنشأ قاعدة مشفّرة.
 /// - ملف عادي (نسخة قديمة): يُرحَّل مرة واحدة بأمان (نسخة احتياطية حتى يكتمل).
 /// - مفتاح مفقود لملف مشفّر: لا يمكن فتحه أبدًا، فتُنشأ قاعدة جديدة (البيانات المحلية غير قابلة للقراءة أصلًا).
-LazyDatabase openEncryptedAppDatabase(DbKeyService keys) => LazyDatabase(() async {
+///
+/// [fileName]: ملف الحساب. [adoptLegacyFrom]: اسم ملف قديم يُنقل إليه عند أول فتح إن لم يوجد ملف الحساب
+/// (التبنّي يسبق التحقق من التشفير والترحيل فيعمل عليه المنطق نفسه).
+LazyDatabase openEncryptedAppDatabase(
+  DbKeyService keys, {
+  String fileName = 'mychat.sqlite',
+  String? adoptLegacyFrom,
+}) =>
+    LazyDatabase(() async {
       await applyWorkaroundToOpenSqlCipherOnOldAndroidVersions();
       final dir = await getApplicationDocumentsDirectory();
-      final file = File(p.join(dir.path, 'mychat.sqlite'));
+      if (adoptLegacyFrom != null) {
+        adoptLegacyDatabase(dir.path, legacyName: adoptLegacyFrom, targetName: fileName);
+      }
+      final file = File(p.join(dir.path, fileName));
 
       await _recoverInterrupted(file);
 

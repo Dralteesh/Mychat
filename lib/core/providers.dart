@@ -1,7 +1,11 @@
+import 'dart:async';
+
+import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/local/database.dart';
+import '../data/local/db_target.dart';
 import '../data/local/encrypted_connection.dart';
 import '../data/local/drift_mesh_store.dart';
 import '../data/remote/firebase_auth_gateway.dart';
@@ -21,8 +25,42 @@ final sharedPrefsProvider = Provider<SharedPreferences>((ref) => throw Unimpleme
 /// هل نجحت تهيئة Firebase؟ يُمرَّر في main.
 final firebaseReadyProvider = Provider<bool>((ref) => false);
 
+const _kLastAccountUid = 'db.lastAccountUid';
+
+/// أي قاعدة تُفتح الآن (انظر [resolveDbTarget]): لكل حساب ملفه، فلا يرى حسابٌ بيانات آخر.
+final dbTargetProvider = Provider<DbTarget>((ref) {
+  final prefs = ref.watch(sharedPrefsProvider);
+  final ready = ref.watch(firebaseReadyProvider);
+  final auth = ref.watch(authUidProvider);
+  // نتذكر آخر حساب كي لا تُعرض قاعدة فارغة لحظة استعادة الجلسة عند بدء التشغيل.
+  if (ready && auth.hasValue) {
+    final uid = auth.value;
+    unawaited(uid == null ? prefs.remove(_kLastAccountUid) : prefs.setString(_kLastAccountUid, uid));
+  }
+  return resolveDbTarget(
+    firebaseReady: ready,
+    authLoading: auth.isLoading && !auth.hasValue,
+    uid: auth.valueOrNull,
+    lastUid: prefs.getString(_kLastAccountUid),
+  );
+});
+
+/// قاعدة الحساب الحالي. تتبدل (وتُغلق السابقة) عند تغيّر الحساب، فتُعاد بناء كل ما يعتمد عليها.
 final databaseProvider = Provider<AppDatabase>((ref) {
-  final db = AppDatabase(openEncryptedAppDatabase(DbKeyService(SecureKeyValueStore())));
+  final target = ref.watch(dbTargetProvider);
+  final file = target.fileName;
+  final AppDatabase db;
+  if (file == null) {
+    // لا حساب بعد: قاعدة مؤقتة لا تلمس القرص.
+    useSqlCipher();
+    db = AppDatabase(NativeDatabase.memory());
+  } else {
+    db = AppDatabase(openEncryptedAppDatabase(
+      DbKeyService(SecureKeyValueStore()),
+      fileName: file,
+      adoptLegacyFrom: target.kind == DbTargetKind.account ? DbTarget.legacyFileName : null,
+    ));
+  }
   ref.onDispose(db.close);
   return db;
 });

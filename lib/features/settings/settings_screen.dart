@@ -1,23 +1,44 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../../core/providers.dart';
+import '../../core/router/routes.dart';
+import '../../core/theme/app_tokens.dart';
+import '../../core/widgets/app_card.dart';
 import '../../data/local/database_wipe.dart';
+import '../../data/local/db_files.dart';
+import '../../data/local/db_target.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../services/media/local_files.dart';
 import '../../services/privacy/local_data_wiper.dart';
 import '../identity/sign_key_providers.dart' show signingKeyServiceProvider;
 import '../profile/profile_done_controller.dart';
+import '../profile/profile_providers.dart';
 import '../push/push_providers.dart';
 import 'settings_controller.dart';
 import 'sign_out_service.dart';
 
 final signOutServiceProvider = Provider<SignOutService>((ref) {
+  // نلتقط حساب القاعدة الآن: بعد الخروج يتبدل databaseProvider إلى قاعدة الذاكرة قبل أن يجري المسح.
+  final target = ref.watch(dbTargetProvider);
   return SignOutService(
     unregisterDevice: () async => ref.read(deviceRegistrationProvider)?.unregister(),
     signOut: () => ref.read(authGatewayProvider).signOut(),
     wipeLocalData: LocalDataWiper(
-      clearDatabase: () => clearAllTables(ref.read(databaseProvider)),
+      clearDatabase: () async {
+        switch (target.kind) {
+          case DbTargetKind.account:
+            // إغلاق القاعدة يجري عند تبدّل الحساب؛ حذف الملف يزيل البيانات كلها.
+            final dir = await getApplicationDocumentsDirectory();
+            deleteDatabaseFiles(dir.path, target.fileName!);
+          case DbTargetKind.local:
+            await clearAllTables(ref.read(databaseProvider));
+          case DbTargetKind.none:
+            break;
+        }
+      },
       clearKeys: () async {
         await ref.read(identityKeyServiceProvider).clear();
         await ref.read(signingKeyServiceProvider).clear();
@@ -27,6 +48,40 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
     ).wipe,
   );
 });
+
+/// بطاقة ملفي أعلى الإعدادات: الاسم والنبذة (أو الهاتف)، والضغط يفتح التعديل.
+class _ProfileHeader extends ConsumerWidget {
+  const _ProfileHeader();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = AppLocalizations.of(context);
+    ref.watch(myProfileWarmupProvider); // يجلب ملفي مرة إن لم يُخزَّن بعد
+    final user = ref.watch(myProfileProvider).valueOrNull;
+    final name = (user?.displayName.trim().isNotEmpty ?? false) ? user!.displayName.trim() : (user?.phone ?? l.profile);
+    final subtitle = (user?.about.trim().isNotEmpty ?? false) ? user!.about.trim() : user?.phone;
+
+    return AppCard(
+      onTap: () => context.push(Routes.editProfile),
+      child: Row(
+        children: [
+          CircleAvatar(radius: 28, child: Text(name.characters.first)),
+          const SizedBox(width: Gaps.lg),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(name, style: Theme.of(context).textTheme.titleMedium, maxLines: 1, overflow: TextOverflow.ellipsis),
+                if (subtitle != null) Text(subtitle, maxLines: 1, overflow: TextOverflow.ellipsis),
+              ],
+            ),
+          ),
+          Icon(Icons.edit_outlined, semanticLabel: l.editProfile),
+        ],
+      ),
+    );
+  }
+}
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -44,6 +99,8 @@ class SettingsScreen extends ConsumerWidget {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const _ProfileHeader(),
+          const SizedBox(height: 24),
           Text(l.theme, style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 8),
           SegmentedButton<ThemeMode>(

@@ -4,6 +4,7 @@ class Routes {
   static const onboarding = '/onboarding';
   static const login = '/login';
   static const profileSetup = '/profile-setup';
+  static const editProfile = '/edit-profile';
   static const chats = '/chats';
   static const newChat = '/new-chat';
   static const chat = '/chat/:id';
