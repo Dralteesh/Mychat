@@ -40,6 +40,10 @@ class CallSession extends Equatable {
     required this.createdAt,
     this.offerSdp,
     this.answerSdp,
+    this.restartSeq = 0,
+    this.restartOfferSdp,
+    this.restartAnswerSeq = 0,
+    this.restartAnswerSdp,
   });
 
   final String id;
@@ -51,7 +55,23 @@ class CallSession extends Equatable {
   final String? offerSdp;
   final String? answerSdp;
 
-  CallSession copyWith({CallState? state, String? offerSdp, String? answerSdp}) => CallSession(
+  /// إعادة تفاوض ICE (restart) أثناء المكالمة: المتصل يرفع [restartSeq] مع offer جديد،
+  /// والمستقبِل يجيب بالرقم نفسه في [restartAnswerSeq]. 0 = لا إعادة تفاوض.
+  final int restartSeq;
+  final String? restartOfferSdp;
+  final int restartAnswerSeq;
+  final String? restartAnswerSdp;
+
+  CallSession copyWith({
+    CallState? state,
+    String? offerSdp,
+    String? answerSdp,
+    int? restartSeq,
+    String? restartOfferSdp,
+    int? restartAnswerSeq,
+    String? restartAnswerSdp,
+  }) =>
+      CallSession(
         id: id,
         callerId: callerId,
         calleeId: calleeId,
@@ -60,8 +80,15 @@ class CallSession extends Equatable {
         createdAt: createdAt,
         offerSdp: offerSdp ?? this.offerSdp,
         answerSdp: answerSdp ?? this.answerSdp,
+        restartSeq: restartSeq ?? this.restartSeq,
+        restartOfferSdp: restartOfferSdp ?? this.restartOfferSdp,
+        restartAnswerSeq: restartAnswerSeq ?? this.restartAnswerSeq,
+        restartAnswerSdp: restartAnswerSdp ?? this.restartAnswerSdp,
       );
 
   @override
-  List<Object?> get props => [id, callerId, calleeId, type, state, createdAt, offerSdp, answerSdp];
+  List<Object?> get props => [
+        id, callerId, calleeId, type, state, createdAt, offerSdp, answerSdp,
+        restartSeq, restartOfferSdp, restartAnswerSeq, restartAnswerSdp,
+      ];
 }

@@ -16,6 +16,7 @@ class FirestoreUserDirectory implements UserDirectory {
       displayName: (d['displayName'] as String?) ?? '',
       phone: (d['phone'] as String?) ?? '',
       publicKey: (d['publicKey'] as String?) ?? '',
+      signPublicKey: (d['signPublicKey'] as String?) ?? '',
       photoUrl: d['photoUrl'] as String?,
       about: (d['about'] as String?) ?? '',
       lastSeen: (d['lastSeen'] as Timestamp?)?.toDate(),

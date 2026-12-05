@@ -5,8 +5,10 @@ import 'package:go_router/go_router.dart';
 import '../../core/router/routes.dart';
 import '../../domain/conversation_ids.dart';
 import '../../domain/entities/conversation.dart';
+import '../../domain/entities/message_status.dart';
 import '../../domain/entities/user.dart';
 import '../../l10n/gen/app_localizations.dart';
+import '../connectivity/connection_banner.dart';
 import 'chat_format.dart';
 import 'chat_providers.dart';
 import 'message_preview.dart';
@@ -31,6 +33,16 @@ class ChatsScreen extends ConsumerWidget {
         title: Text(l.chats),
         actions: [
           IconButton(
+            tooltip: l.newGroup,
+            icon: const Icon(Icons.group_add_outlined),
+            onPressed: () => context.push(Routes.newGroup),
+          ),
+          IconButton(
+            tooltip: l.callHistory,
+            icon: const Icon(Icons.call_outlined),
+            onPressed: () => context.push(Routes.callHistory),
+          ),
+          IconButton(
             tooltip: l.connection,
             icon: const Icon(Icons.wifi_tethering),
             onPressed: () => context.push(Routes.connection),
@@ -47,7 +59,11 @@ class ChatsScreen extends ConsumerWidget {
         onPressed: () => context.push(Routes.newChat),
         child: const Icon(Icons.chat_outlined),
       ),
-      body: convs.when(
+      body: Column(
+        children: [
+          const ConnectionBanner(),
+          Expanded(
+            child: convs.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (_, __) => Center(child: Text(l.errUnknown)),
         data: (list) => list.isEmpty
@@ -57,6 +73,9 @@ class ChatsScreen extends ConsumerWidget {
                 separatorBuilder: (_, __) => const Divider(height: 1, indent: 72),
                 itemBuilder: (_, i) => _ConversationTile(list[i]),
               ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -71,15 +90,24 @@ class _ConversationTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l = AppLocalizations.of(context);
     final me = ref.watch(myUidProvider) ?? '';
-    final peerId = ConversationIds.otherMember(conv.memberIds, me);
-    final name = peerId == null ? '…' : peerLabel(ref.watch(userProvider(peerId)));
+    final isGroup = conv.kind == ConversationKind.group;
+    final peerId = isGroup ? null : ConversationIds.otherMember(conv.memberIds, me);
+    final name = isGroup
+        ? ((conv.title ?? '').isEmpty ? '…' : conv.title!)
+        : (peerId == null ? '…' : peerLabel(ref.watch(userProvider(peerId))));
     final last = conv.lastMessage;
-    final mine = last != null && last.senderId == me;
+    // سجل المكالمة رسالة نظام: بلا علامات حالة.
+    final mine = last != null && last.senderId == me && last.type != MessageType.call;
     final preview = last == null ? '' : messagePreview(l, last);
 
     return ListTile(
-      leading: CircleAvatar(child: Text(name.characters.first)),
-      title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      leading: CircleAvatar(child: isGroup ? const Icon(Icons.group) : Text(name.characters.first)),
+      title: Row(
+        children: [
+          Expanded(child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis)),
+          if (conv.isMuted) const Padding(padding: EdgeInsetsDirectional.only(start: 4), child: Icon(Icons.notifications_off_outlined, size: 16)),
+        ],
+      ),
       subtitle: Row(
         children: [
           if (mine) ...[StatusTicks(last!.status, size: 14), const SizedBox(width: 4)],

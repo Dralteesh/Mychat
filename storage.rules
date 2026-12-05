@@ -1,15 +1,27 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // محادثة يشارك فيها المستخدم: الفردية معرّفها uidA_uidB (يُرفع المرفق قبل أن يُنشأ مستند المحادثة في Firestore)،
+    // وغيرها يُتحقق من عضويته في مستند المحادثة (يتطلب منح Storage صلاحية قراءة Firestore عند أول نشر).
+    function inConversation(cid) {
+      return request.auth.uid in cid.split('_')
+          || (firestore.exists(/databases/(default)/documents/conversations/$(cid))
+              && request.auth.uid in firestore.get(/databases/(default)/documents/conversations/$(cid)).data.memberIds);
+    }
+
+    // الصورة الشخصية: avatars/{uid}.jpg (أو png)؛ يكتبها صاحبها فقط وبنوع صورة.
     match /avatars/{file} {
       allow read: if request.auth != null;
-      allow write: if request.auth != null && request.resource.size < 5 * 1024 * 1024;
+      allow write: if request.auth != null
+                   && file.matches(request.auth.uid + '\\.(jpg|jpeg|png)')
+                   && request.resource.size < 5 * 1024 * 1024
+                   && request.resource.contentType.matches('image/.*');
     }
     match /attachments/{cid}/{mid}/{aid} {
-      allow read: if request.auth != null;
+      allow read: if request.auth != null && inConversation(cid);
       // الملف مشفّر (nonce + MAC = 40 بايت إضافية) والحد 25 MB قبل التشفير.
       // update مسموح لأن إعادة رفع بعد انقطاع تكتب فوق المسار نفسه؛ المعرّفات UUID غير قابلة للتخمين.
-      allow create, update: if request.auth != null && request.resource.size < 26 * 1024 * 1024;
+      allow create, update: if request.auth != null && inConversation(cid) && request.resource.size < 26 * 1024 * 1024;
       allow delete: if false;
     }
   }

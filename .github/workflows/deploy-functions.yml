@@ -1,0 +1,26 @@
+name: Deploy functions
+
+# يدوي فقط (Actions ← Deploy functions ← Run workflow). يتطلب خطة Blaze والأسرار:
+#   FIREBASE_PROJECT_ID          معرّف مشروع Firebase
+#   FIREBASE_SERVICE_ACCOUNT     محتوى JSON لحساب خدمة (انظر docs/push.md)
+on:
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Test
+        working-directory: functions
+        run: npm install --no-audit --no-fund && npm test
+      - name: Deploy
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ runner.temp }}/sa.json
+        run: |
+          printf '%s' "$SA_JSON" > "$GOOGLE_APPLICATION_CREDENTIALS"
+          npx --yes firebase-tools@13 deploy --only functions --project "${{ secrets.FIREBASE_PROJECT_ID }}" --non-interactive

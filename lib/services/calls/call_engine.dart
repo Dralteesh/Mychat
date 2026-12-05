@@ -12,6 +12,12 @@ abstract class CallEngine {
   Future<String> acceptOffer(String offerSdp, CallType type);
 
   Future<void> setRemoteAnswer(String answerSdp);
+
+  /// المتصل: offer جديد بإعادة تفاوض ICE (restart) على الاتصال القائم. جوابه يُطبَّق بـ[setRemoteAnswer].
+  Future<String> createRestartOffer();
+
+  /// المستقبِل: يضبط offer إعادة التفاوض ويعيد الـanswer.
+  Future<String> acceptRestartOffer(String offerSdp);
   Future<void> addRemoteCandidate(IceCandidateData candidate);
 
   /// مرشّحات ICE المحلية فور توليدها.

@@ -26,6 +26,7 @@ void main() {
   test('isMedia: النص والموقع ليسا ملفات', () {
     expect(MediaRules.isMedia(MessageType.text), isFalse);
     expect(MediaRules.isMedia(MessageType.location), isFalse);
+    expect(MediaRules.isMedia(MessageType.call), isFalse);
     expect(MediaRules.isMedia(MessageType.image), isTrue);
     expect(MediaRules.isMedia(MessageType.file), isTrue);
   });

@@ -6,4 +6,7 @@ abstract class ProfileRepository {
 
   /// يحفظ الملف (دمجًا). [isNew] يضيف createdAt مرة واحدة فقط.
   Future<void> save(AppUser user, {required bool isNew});
+
+  /// ينشر مفتاح التحقق من التوقيع فقط (دمجًا) دون المساس ببقية الملف.
+  Future<void> updateSignPublicKey(String uid, String signPublicKey);
 }

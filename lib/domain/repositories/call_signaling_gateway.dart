@@ -9,6 +9,12 @@ abstract class CallSignalingGateway {
 
   Future<void> updateState(String callId, CallState state);
 
+  /// المتصل: offer جديد (ICE restart) برقم تسلسلي أكبر من السابق.
+  Future<void> requestRestart(String callId, int seq, String offerSdp);
+
+  /// المستقبِل: answer لإعادة التفاوض بالرقم نفسه.
+  Future<void> answerRestart(String callId, int seq, String answerSdp);
+
   Stream<CallSession?> watchCall(String callId);
 
   /// side: 'caller' أو 'callee'.

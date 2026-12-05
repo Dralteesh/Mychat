@@ -24,6 +24,8 @@ class FirestoreChatGateway implements RemoteChatGateway {
                   id: d.id,
                   kind: (d.data()['kind'] as String?) ?? 'direct',
                   memberIds: ((d.data()['memberIds'] as List?) ?? const []).cast<String>(),
+                  adminIds: ((d.data()['adminIds'] as List?) ?? const []).cast<String>(),
+                  title: d.data()['title'] as String?,
                 ))
             .toList());
   }
@@ -54,6 +56,10 @@ class FirestoreChatGateway implements RemoteChatGateway {
           nonce: (d['nonce'] as String?) ?? '',
           createdAt: createdAt.toDate(),
           replyToId: d['replyToId'] as String?,
+          keyEnvelopes: {
+            for (final e in ((d['keyEnvelopes'] as Map?) ?? const {}).entries)
+              if (e.value is String) e.key as String: e.value as String,
+          },
           deliveredTo: ((d['deliveredTo'] as Map?) ?? const {}).keys.cast<String>().toSet(),
           readBy: ((d['readBy'] as Map?) ?? const {}).keys.cast<String>().toSet(),
         ));
@@ -63,21 +69,28 @@ class FirestoreChatGateway implements RemoteChatGateway {
   }
 
   @override
-  Future<void> sendMessage(RemoteMessage m, {required List<String> memberIds}) async {
+  Future<void> sendMessage(RemoteMessage m, {required List<String> memberIds, bool isGroup = false}) async {
     try {
-      // القواعد تتطلب وجود المحادثة قبل أي رسالة فيها (get() يرى الحالة السابقة للدفعة).
-      await _db.doc(FirestorePaths.conversation(m.conversationId)).set({
-        'kind': 'direct',
-        'memberIds': memberIds,
-        'adminIds': <String>[],
-        'lastMessage': {
-          'id': m.id,
-          'senderId': m.senderId,
-          'type': m.type,
-          'createdAt': Timestamp.fromDate(m.createdAt),
-        },
-        'updatedAt': FieldValue.serverTimestamp(),
-      }, SetOptions(merge: true)).timeout(_writeTimeout);
+      final convRef = _db.doc(FirestorePaths.conversation(m.conversationId));
+      final lastMessage = {
+        'id': m.id,
+        'senderId': m.senderId,
+        'type': m.type,
+        'createdAt': Timestamp.fromDate(m.createdAt),
+      };
+      if (isGroup) {
+        // المجموعة موجودة مسبقًا؛ القواعد تسمح للعضو بهذين الحقلين فقط.
+        await convRef.update({'lastMessage': lastMessage, 'updatedAt': FieldValue.serverTimestamp()}).timeout(_writeTimeout);
+      } else {
+        // القواعد تتطلب وجود المحادثة قبل أي رسالة فيها (get() يرى الحالة السابقة للدفعة).
+        await convRef.set({
+          'kind': 'direct',
+          'memberIds': memberIds,
+          'adminIds': <String>[],
+          'lastMessage': lastMessage,
+          'updatedAt': FieldValue.serverTimestamp(),
+        }, SetOptions(merge: true)).timeout(_writeTimeout);
+      }
 
       final ref = _db.doc(FirestorePaths.message(m.conversationId, m.id));
       // set ثانية على مستند موجود = update ترفضه القواعد (serverTime)، فنتحقق أولًا لنبقى idempotent.
@@ -93,6 +106,7 @@ class FirestoreChatGateway implements RemoteChatGateway {
         'type': m.type,
         'ciphertext': m.ciphertext,
         'nonce': m.nonce,
+        if (m.keyEnvelopes.isNotEmpty) 'keyEnvelopes': m.keyEnvelopes,
         if (m.replyToId != null) 'replyToId': m.replyToId,
         'createdAt': Timestamp.fromDate(m.createdAt),
         'serverTime': FieldValue.serverTimestamp(),

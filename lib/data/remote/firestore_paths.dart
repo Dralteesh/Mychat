@@ -9,6 +9,7 @@ class FirestorePaths {
   static String messages(String conversationId) => 'conversations/$conversationId/messages';
   static String message(String conversationId, String messageId) => 'conversations/$conversationId/messages/$messageId';
   static String userDevices(String uid) => 'users/$uid/devices';
+  static String userMuted(String uid) => 'users/$uid/muted';
   static const calls = 'calls';
   static String call(String id) => 'calls/$id';
   static String callCandidates(String callId, String side) => 'calls/$callId/${side}Candidates';

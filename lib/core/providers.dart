@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/local/database.dart';
 import '../data/local/database_connection.dart';
+import '../data/local/drift_mesh_store.dart';
 import '../data/remote/firebase_auth_gateway.dart';
 import '../data/remote/firestore_profile_repository.dart';
 import '../data/remote/unavailable_auth_gateway.dart';
@@ -11,6 +12,7 @@ import '../domain/repositories/profile_repository.dart';
 import '../services/crypto/identity_key_service.dart';
 import '../services/crypto/key_pair_generator.dart';
 import '../services/crypto/key_value_store.dart';
+import '../services/mesh/mesh_store.dart';
 
 /// يُمرَّر في main عبر override بعد تحميله.
 final sharedPrefsProvider = Provider<SharedPreferences>((ref) => throw UnimplementedError('override في main'));
@@ -23,6 +25,9 @@ final databaseProvider = Provider<AppDatabase>((ref) {
   ref.onDispose(db.close);
   return db;
 });
+
+/// تخزين الـMesh الدائم (seen_messages + mesh_relay_queue).
+final meshStoreProvider = Provider<MeshStore>((ref) => DriftMeshStore(ref.watch(databaseProvider)));
 
 // ── الهوية (المرحلة 2) ──
 

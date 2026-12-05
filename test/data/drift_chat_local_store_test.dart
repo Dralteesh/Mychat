@@ -31,6 +31,26 @@ void main() {
 
   tearDown(() => db.close());
 
+  test('سجل المكالمات: رسائل المكالمات فقط من كل المحادثات، الأحدث أولًا', () async {
+    await store.upsertConversation(id: 'a_c', kind: ConversationKind.direct, memberIds: ['a', 'c']);
+    Message call(String id, String conv, int minute) => Message(
+          id: id,
+          conversationId: conv,
+          senderId: 'me',
+          type: MessageType.call,
+          createdAt: DateTime(2026, 1, 1, 10, minute),
+          body: 'v1:out:audio:completed:30',
+          status: MessageStatus.read,
+        );
+    await store.insertMessageIfAbsent(call('call-1', 'a_b', 1), incoming: false);
+    await store.insertMessageIfAbsent(msg('m1', 2), incoming: false);
+    await store.insertMessageIfAbsent(call('call-2', 'a_c', 3), incoming: false);
+
+    final logs = await store.watchCallLogs().first;
+    expect(logs.map((m) => m.id), ['call-2', 'call-1']);
+    expect(logs.every((m) => m.type == MessageType.call), isTrue);
+  });
+
   test('إدراج مرة واحدة فقط (منع التكرار)', () async {
     expect(await store.insertMessageIfAbsent(msg('m1', 1), incoming: false), isTrue);
     expect(await store.insertMessageIfAbsent(msg('m1', 1), incoming: false), isFalse);
@@ -196,4 +216,52 @@ void main() {
       await expectation;
     });
   });
+
+  test('المجموعات: حفظ المشرفين وتحديث المعلومات والحذف مع الرسائل', () async {
+    await store.upsertConversation(
+        id: 'g1', kind: ConversationKind.group, memberIds: ['a', 'b', 'c'], adminIds: ['a'], title: 'فريق');
+    var c = (await store.getConversation('g1'))!;
+    expect(c.adminIds, ['a']);
+    expect(c.title, 'فريق');
+
+    await store.updateGroupInfo('g1', title: 'جديد', memberIds: ['b', 'c'], adminIds: ['b']);
+    c = (await store.getConversation('g1'))!;
+    expect(c.title, 'جديد');
+    expect(c.memberIds, ['b', 'c']);
+    expect(c.adminIds, ['b']);
+
+    await store.insertMessageIfAbsent(
+      Message(
+        id: 'gm1',
+        conversationId: 'g1',
+        senderId: 'b',
+        type: MessageType.text,
+        createdAt: DateTime(2026, 1, 1),
+        body: 'x',
+      ),
+      incoming: true,
+    );
+    await store.deleteConversation('g1');
+    expect(await store.getConversation('g1'), isNull);
+    expect(await store.getMessage('gm1'), isNull);
+    expect(await store.getConversation('a_b'), isNotNull);
+  });
+
+  test('setMuted يكتم ويلغي الكتم دون مساس ببقية الحقول، ومعرّف مجهول لا يفعل شيئًا', () async {
+    await store.insertMessageIfAbsent(msg('m1', 1, sender: 'b'), incoming: true);
+    expect((await store.getConversation('a_b'))!.isMuted, isFalse);
+
+    await store.setMuted('a_b', true);
+    var c = (await store.getConversation('a_b'))!;
+    expect(c.isMuted, isTrue);
+    expect(c.unreadCount, 1);
+    expect(c.lastMessage!.id, 'm1');
+
+    await store.setMuted('a_b', false);
+    expect((await store.getConversation('a_b'))!.isMuted, isFalse);
+
+    await store.setMuted('nope', true); // لا يرمي
+    expect(await store.getConversation('nope'), isNull);
+  });
 }
+

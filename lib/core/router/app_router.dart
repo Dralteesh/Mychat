@@ -2,14 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../features/calls/call_history_screen.dart';
+import '../../features/calls/call_screen.dart';
+import '../../features/connectivity/connection_screen.dart';
 import '../../features/auth/login_screen.dart';
 import '../../features/chats/chat_screen.dart';
 import '../../features/chats/chats_screen.dart';
 import '../../features/chats/new_chat_screen.dart';
+import '../../features/groups/group_info_screen.dart';
+import '../../features/groups/new_group_screen.dart';
 import '../../features/onboarding/onboarding_controller.dart';
 import '../../features/onboarding/onboarding_screen.dart';
 import '../../features/profile/profile_done_controller.dart';
 import '../../features/profile/profile_setup_screen.dart';
+import '../../features/settings/settings_screen.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../providers.dart';
 import 'redirect_logic.dart';
@@ -66,10 +72,14 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: Routes.profileSetup, builder: (_, __) => const ProfileSetupScreen()),
       GoRoute(path: Routes.chats, builder: (_, __) => const ChatsScreen()),
       GoRoute(path: Routes.newChat, builder: (_, __) => const NewChatScreen()),
+      GoRoute(path: Routes.newGroup, builder: (_, __) => const NewGroupScreen()),
+      GoRoute(path: Routes.groupInfo, builder: (_, s) => GroupInfoScreen(groupId: s.pathParameters['id']!)),
       GoRoute(path: Routes.chat, builder: (_, s) => ChatScreen(conversationId: s.pathParameters['id']!)),
       _r(Routes.groups, (l) => l.chats),
-      _r(Routes.settings, (l) => l.settings),
-      _r(Routes.connection, (l) => l.connection),
+      GoRoute(path: Routes.settings, builder: (_, __) => const SettingsScreen()),
+      GoRoute(path: Routes.connection, builder: (_, __) => const ConnectionScreen()),
+      GoRoute(path: Routes.call, builder: (_, __) => const CallScreen()),
+      GoRoute(path: Routes.callHistory, builder: (_, __) => const CallHistoryScreen()),
     ],
   );
 });

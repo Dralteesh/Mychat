@@ -6,7 +6,9 @@ import 'package:mychat/domain/entities/conversation.dart';
 import 'package:mychat/domain/entities/message.dart';
 import 'package:mychat/domain/entities/message_status.dart';
 import 'package:mychat/domain/entities/user.dart';
+import 'package:mychat/domain/group_rules.dart';
 import 'package:mychat/domain/repositories/chat_local_store.dart';
+import 'package:mychat/domain/repositories/group_gateway.dart';
 import 'package:mychat/domain/repositories/remote_chat_gateway.dart';
 import 'package:mychat/domain/repositories/user_directory.dart';
 import 'package:mychat/services/crypto/message_cipher.dart';
@@ -19,6 +21,12 @@ class FakeChatLocalStore implements ChatLocalStore {
   final messages = <String, Message>{};
   final convs = <String, _Conv>{};
   final users = <String, AppUser>{};
+  final mutedIds = <String>{};
+
+  @override
+  Future<void> setMuted(String conversationId, bool muted) async {
+    muted ? mutedIds.add(conversationId) : mutedIds.remove(conversationId);
+  }
 
   @override
   Stream<List<Conversation>> watchConversations() => const Stream.empty();
@@ -26,13 +34,18 @@ class FakeChatLocalStore implements ChatLocalStore {
   Stream<List<Message>> watchMessages(String conversationId) => const Stream.empty();
   @override
   Stream<AppUser?> watchUser(String uid) => const Stream.empty();
+  @override
+  Stream<List<Message>> watchCallLogs({int limit = 200}) => const Stream.empty();
 
   Conversation? _toConv(_Conv c) => Conversation(
         id: c.id,
         kind: c.kind,
         memberIds: c.members,
+        adminIds: c.admins,
+        title: c.title,
         lastMessage: c.lastId == null ? null : messages[c.lastId],
         unreadCount: c.unread,
+        isMuted: mutedIds.contains(c.id),
       );
 
   @override
@@ -43,9 +56,27 @@ class FakeChatLocalStore implements ChatLocalStore {
     required String id,
     required ConversationKind kind,
     required List<String> memberIds,
+    List<String> adminIds = const [],
     String? title,
   }) async {
-    convs.putIfAbsent(id, () => _Conv(id, kind, memberIds));
+    convs.putIfAbsent(id, () => _Conv(id, kind, memberIds)
+      ..admins = adminIds
+      ..title = title);
+  }
+
+  @override
+  Future<void> updateGroupInfo(String id, {required String title, required List<String> memberIds, required List<String> adminIds}) async {
+    final c = convs[id];
+    if (c == null) return;
+    c.title = title;
+    c.members = memberIds;
+    c.admins = adminIds;
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    convs.remove(id);
+    messages.removeWhere((_, m) => m.conversationId == id);
   }
 
   @override
@@ -130,7 +161,9 @@ class _Conv {
   _Conv(this.id, this.kind, this.members);
   final String id;
   final ConversationKind kind;
-  final List<String> members;
+  List<String> members;
+  List<String> admins = const [];
+  String? title;
   String? lastId;
   int updatedAt = 0;
   int unread = 0;
@@ -158,6 +191,9 @@ class FakeUserDirectory implements UserDirectory {
 
 class FakeRemote implements RemoteChatGateway {
   final sent = <RemoteMessage>[];
+
+  /// معرّفات الرسائل التي أُرسلت بعلم isGroup.
+  final groupSends = <String>[];
   final acks = <({String conv, List<String> ids, String uid, bool read})>[];
 
   /// يُرمى عند كل sendMessage ما دام غير null.
@@ -177,10 +213,11 @@ class FakeRemote implements RemoteChatGateway {
       (msgControllers[conversationId] ??= StreamController<List<RemoteMessage>>.broadcast()).stream;
 
   @override
-  Future<void> sendMessage(RemoteMessage m, {required List<String> memberIds}) async {
+  Future<void> sendMessage(RemoteMessage m, {required List<String> memberIds, bool isGroup = false}) async {
     final e = errorByConversation[m.conversationId] ?? sendError;
     if (e != null) throw e;
     sent.add(m);
+    if (isGroup) groupSends.add(m.id);
   }
 
   @override
@@ -277,5 +314,32 @@ class FakeBlobStorage implements BlobStorage {
     final b = blobs[path];
     if (b == null) throw const BlobNotFound();
     return b;
+  }
+}
+
+class FakeGroupGateway implements GroupGateway {
+  final calls = <String>[];
+  final states = <String, GroupState>{};
+  Object? error;
+
+  @override
+  Future<void> create(String id, GroupState state, {required String createdBy}) async {
+    if (error != null) throw error!;
+    calls.add('create:$id:$createdBy');
+    states[id] = state;
+  }
+
+  @override
+  Future<void> update(String id, GroupState state) async {
+    if (error != null) throw error!;
+    calls.add('update:$id');
+    states[id] = state;
+  }
+
+  @override
+  Future<void> delete(String id) async {
+    if (error != null) throw error!;
+    calls.add('delete:$id');
+    states.remove(id);
   }
 }

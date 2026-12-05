@@ -64,7 +64,7 @@ class MediaRules {
     return MessageType.file;
   }
 
-  static bool isMedia(MessageType t) => t != MessageType.text && t != MessageType.location;
+  static bool isMedia(MessageType t) => t != MessageType.text && t != MessageType.location && t != MessageType.call;
 
   static bool isValidLocation(double lat, double lng) =>
       lat.isFinite && lng.isFinite && lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;

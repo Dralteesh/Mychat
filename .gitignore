@@ -10,3 +10,6 @@ lib/firebase_options.dart
 *.jks
 *.keystore
 lib/l10n/gen/
+
+functions/node_modules/
+rules-test/node_modules/

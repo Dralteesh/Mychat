@@ -10,7 +10,8 @@
 | attachments | مرفقات الرسائل (مسار محلي + مسار Storage بعيد + مفتاح الملف + الاسم الأصلي) |
 | drafts | مسودة واحدة لكل محادثة |
 | mesh_relay_queue | رسائل الآخرين التي نحملها لتمريرها (مشفّرة، لا نقرؤها) |
-| seen_messages | معرّفات شوهدت لمنع التكرار وحلقات الـMesh |
+| seen_messages | معرّفات شوهدت لمنع التكرار وحلقات الـMesh (`messageId` = `type:id`) |
+| peer_sign_keys | آخر مفتاح تحقق Ed25519 معروف لكل مستخدم، للتحقق من الـMesh بلا إنترنت |
 
 ## قواعد
 1. الكتابة المحلية أولًا دائمًا، ثم الإرسال (status = pending).
@@ -21,3 +22,5 @@
 ## الإصدارات
 - v1: المرحلة 0 إلى 3.
 - v2 (المرحلة 4): عمود `attachments.file_name` (الاسم الأصلي للملفات). الترحيل `addColumn` في `AppDatabase.migration`.
+- v3 (المرحلة 5): عمود `conversations.admin_ids` (JSON، افتراضي `[]`). الترحيل `addColumn` في `AppDatabase.migration`.
+- v4 (المرحلة 6): جدول `peer_sign_keys` (`createTable`). تنفيذ `MeshStore` الدائم: `lib/data/local/drift_mesh_store.dart`.

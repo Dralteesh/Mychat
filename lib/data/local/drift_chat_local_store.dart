@@ -58,6 +58,7 @@ class DriftChatLocalStore implements ChatLocalStore {
         id: r.id,
         kind: r.kind == ConversationKind.group.name ? ConversationKind.group : ConversationKind.direct,
         memberIds: (jsonDecode(r.memberIds) as List).cast<String>(),
+        adminIds: (jsonDecode(r.adminIds) as List).cast<String>(),
         title: r.title,
         photoUrl: r.photoUrl,
         lastMessage: last == null ? null : _message(last),
@@ -89,6 +90,15 @@ class DriftChatLocalStore implements ChatLocalStore {
     return q.watch().map(
           (rows) => rows.map((r) => _conversation(r.readTable(conv), r.readTableOrNull(msg))).toList(),
         );
+  }
+
+  @override
+  Stream<List<Message>> watchCallLogs({int limit = 200}) {
+    final q = _db.select(_db.messagesTable)
+      ..where((m) => m.type.equals(MessageType.call.name))
+      ..orderBy([(m) => OrderingTerm.desc(m.createdAt)])
+      ..limit(limit);
+    return q.watch().map((rows) => rows.map(_message).toList());
   }
 
   @override
@@ -140,6 +150,7 @@ class DriftChatLocalStore implements ChatLocalStore {
     required String id,
     required ConversationKind kind,
     required List<String> memberIds,
+    List<String> adminIds = const [],
     String? title,
   }) async {
     await _db.into(_db.conversationsTable).insert(
@@ -147,10 +158,35 @@ class DriftChatLocalStore implements ChatLocalStore {
             id: id,
             kind: kind.name,
             memberIds: jsonEncode(memberIds),
+            adminIds: Value(jsonEncode(adminIds)),
             title: Value(title),
           ),
           mode: InsertMode.insertOrIgnore,
         );
+  }
+
+  @override
+  Future<void> updateGroupInfo(String id, {required String title, required List<String> memberIds, required List<String> adminIds}) async {
+    await (_db.update(_db.conversationsTable)..where((t) => t.id.equals(id))).write(
+      ConversationsTableCompanion(
+        title: Value(title),
+        memberIds: Value(jsonEncode(memberIds)),
+        adminIds: Value(jsonEncode(adminIds)),
+      ),
+    );
+  }
+
+  @override
+  Future<void> deleteConversation(String id) async {
+    await _db.transaction(() async {
+      final msgIds = _db.selectOnly(_db.messagesTable)
+        ..addColumns([_db.messagesTable.id])
+        ..where(_db.messagesTable.conversationId.equals(id));
+      await (_db.delete(_db.attachmentsTable)..where((t) => t.messageId.isInQuery(msgIds))).go();
+      await (_db.delete(_db.messagesTable)..where((t) => t.conversationId.equals(id))).go();
+      await (_db.delete(_db.draftsTable)..where((t) => t.conversationId.equals(id))).go();
+      await (_db.delete(_db.conversationsTable)..where((t) => t.id.equals(id))).go();
+    });
   }
 
   @override
@@ -180,6 +216,12 @@ class DriftChatLocalStore implements ChatLocalStore {
   Future<List<Attachment>> _attachmentsOf(String messageId) async {
     final rows = await (_db.select(_db.attachmentsTable)..where((t) => t.messageId.equals(messageId))).get();
     return rows.map(_attachment).toList();
+  }
+
+  @override
+  Future<void> setMuted(String conversationId, bool muted) async {
+    await (_db.update(_db.conversationsTable)..where((t) => t.id.equals(conversationId)))
+        .write(ConversationsTableCompanion(isMuted: Value(muted)));
   }
 
   @override

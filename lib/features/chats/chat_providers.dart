@@ -15,6 +15,7 @@ import '../../domain/entities/user.dart';
 import '../../domain/repositories/chat_local_store.dart';
 import '../../domain/repositories/remote_chat_gateway.dart';
 import '../../domain/repositories/user_directory.dart';
+import '../../services/crypto/group_message_cipher.dart';
 import '../../services/crypto/message_cipher.dart';
 import '../../services/crypto/sodium_message_cipher.dart';
 import '../../services/media/attachment_uploader.dart';
@@ -27,6 +28,7 @@ import '../../services/sync/chat_service.dart';
 import '../../services/sync/peer_resolver.dart';
 import '../../services/sync/sync_engine.dart';
 import '../connectivity/connection_status_provider.dart';
+import '../mesh/mesh_providers.dart' show meshRouterProvider;
 import '../profile/profile_done_controller.dart';
 
 final myUidProvider = Provider<String?>((ref) => ref.watch(authUidProvider).valueOrNull);
@@ -51,6 +53,10 @@ final blobStorageProvider = Provider<BlobStorage>((ref) {
 });
 
 final fileCipherProvider = Provider<FileCipher>((ref) => SodiumFileCipher());
+
+final groupMessageCipherProvider = Provider<GroupMessageCipher>(
+  (ref) => GroupMessageCipher(envelopes: ref.watch(messageCipherProvider), body: ref.watch(fileCipherProvider)),
+);
 
 final localFilesProvider = Provider<LocalFiles>((ref) => IoLocalFiles());
 
@@ -79,6 +85,14 @@ final syncEngineProvider = Provider<SyncEngine?>((ref) {
     remote: ref.watch(remoteChatGatewayProvider),
     peers: PeerResolver(store, ref.watch(userDirectoryProvider)),
     cipher: ref.watch(messageCipherProvider),
+    groupCipher: ref.watch(groupMessageCipherProvider),
+    // كسول: الموجّه يعتمد على المزامن أيضًا (انظر mesh_providers.dart)، فلا نراقبه هنا.
+    meshSend: (env) async {
+      final router = ref.read(meshRouterProvider);
+      if (router == null) throw StateError('الـMesh غير متاح');
+      return router.send(env);
+    },
+    isOnline: () => ref.read(connectionStatusProvider) == ConnectionStatus.online,
     uploader: AttachmentUploader(
       cipher: ref.watch(fileCipherProvider),
       blobs: ref.watch(blobStorageProvider),
@@ -124,6 +138,11 @@ final conversationsProvider = StreamProvider<List<Conversation>>((ref) {
       .map((l) => l.where((c) => c.lastMessage != null).toList());
 });
 
+/// سجل المكالمات (كل المحادثات الفردية)، الأحدث أولًا.
+final callLogsProvider = StreamProvider.autoDispose<List<Message>>(
+  (ref) => ref.watch(chatLocalStoreProvider).watchCallLogs(),
+);
+
 final conversationProvider = FutureProvider.autoDispose.family<Conversation?, String>(
   (ref, id) => ref.watch(chatLocalStoreProvider).getConversation(id),
 );
@@ -135,3 +154,13 @@ final messagesProvider = StreamProvider.autoDispose.family<List<Message>, String
 final userProvider = StreamProvider.autoDispose.family<AppUser?, String>(
   (ref, uid) => ref.watch(chatLocalStoreProvider).watchUser(uid),
 );
+
+/// محادثة واحدة تتحدّث مباشرة (عنوان المجموعة وأعضاؤها يتغيّرون من الآخرين).
+final conversationLiveProvider = StreamProvider.autoDispose.family<Conversation?, String>((ref, id) {
+  return ref.watch(chatLocalStoreProvider).watchConversations().map((list) {
+    for (final c in list) {
+      if (c.id == id) return c;
+    }
+    return null;
+  });
+});

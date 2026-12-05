@@ -33,7 +33,10 @@ enum MessageType {
   video,
   audio,
   file,
-  location;
+  location,
+
+  /// سجل مكالمة (رسالة نظام محلية فقط، لا تُرسل ولا تُشفَّر). انظر domain/call_log.dart.
+  call;
 
   static MessageType fromName(String name) =>
       MessageType.values.firstWhere((t) => t.name == name, orElse: () => MessageType.text);

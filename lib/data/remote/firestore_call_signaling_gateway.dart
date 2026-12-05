@@ -28,6 +28,14 @@ class FirestoreCallSignalingGateway implements CallSignalingGateway {
       _db.doc(FirestorePaths.call(callId)).update({'state': state.name});
 
   @override
+  Future<void> requestRestart(String callId, int seq, String offerSdp) =>
+      _db.doc(FirestorePaths.call(callId)).update({'restartSeq': seq, 'restartOffer': offerSdp});
+
+  @override
+  Future<void> answerRestart(String callId, int seq, String answerSdp) =>
+      _db.doc(FirestorePaths.call(callId)).update({'restartAnswerSeq': seq, 'restartAnswer': answerSdp});
+
+  @override
   Stream<CallSession?> watchCall(String callId) =>
       _db.doc(FirestorePaths.call(callId)).snapshots().map((d) => d.exists ? _fromDoc(d.id, d.data()!) : null);
 
@@ -70,5 +78,9 @@ class FirestoreCallSignalingGateway implements CallSignalingGateway {
         createdAt: (d['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now(),
         offerSdp: d['offer'] as String?,
         answerSdp: d['answer'] as String?,
+        restartSeq: (d['restartSeq'] as num?)?.toInt() ?? 0,
+        restartOfferSdp: d['restartOffer'] as String?,
+        restartAnswerSeq: (d['restartAnswerSeq'] as num?)?.toInt() ?? 0,
+        restartAnswerSdp: d['restartAnswer'] as String?,
       );
 }

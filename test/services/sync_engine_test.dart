@@ -304,10 +304,7 @@ void main() {
       expect(remote.acks.first.ids, ['d1']); // عولجت بترتيب الوقت
     });
 
-    test('المجموعات تُتجاهل في هذه المرحلة', () async {
-      await engine.syncConversations([RemoteConversation(id: 'g1', kind: 'group', memberIds: [me, bob, carol])]);
-      expect(await store.getConversation('g1'), isNull);
-    });
+    // المجموعات: انظر test/services/group_sync_test.dart
   });
 
   group('ChatService', () {

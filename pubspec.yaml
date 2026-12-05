@@ -1,7 +1,7 @@
 name: mychat
 description: تطبيق مراسلة offline-first مع Nearby/Mesh ومكالمات WebRTC.
 publish_to: none
-version: 0.6.0+6
+version: 0.7.0+24
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -36,8 +36,9 @@ dependencies:
 
   # الاتصال القريب والمكالمات
   nearby_connections: ^4.2.0
-  # flutter_webrtc: معطّل مؤقتًا — الإصدار 0.11.x يستخدم Registrar المحذوف من Flutter الحديث.
-  # غير مستخدم في الكود بعد؛ فعّله بإصدار أحدث عند تنفيذ المكالمات.
+  flutter_foreground_task: ^8.17.0 # خدمة أمامية connectedDevice للاتصال القريب
+  # flutter_webrtc: الإصدار 0.11.x يستخدم Registrar المحذوف من Flutter الحديث، فنطلب 0.12 فأحدث.
+  flutter_webrtc: ">=0.12.0 <2.0.0"
   connectivity_plus: ^6.0.5
 
   # التشفير (libsodium)

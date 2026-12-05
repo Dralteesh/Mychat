@@ -6,6 +6,7 @@ class AppUser extends Equatable {
     required this.displayName,
     required this.phone,
     required this.publicKey,
+    this.signPublicKey = '',
     this.photoUrl,
     this.about = '',
     this.lastSeen,
@@ -17,6 +18,9 @@ class AppUser extends Equatable {
 
   /// المفتاح العام (base64) للتشفير من طرف إلى طرف. المفتاح الخاص لا يغادر الجهاز.
   final String publicKey;
+
+  /// مفتاح التحقق من التوقيع Ed25519 (base64) لظروف الـMesh. فارغ إن لم يُنشر بعد.
+  final String signPublicKey;
   final String? photoUrl;
   final String about;
   final DateTime? lastSeen;
@@ -26,6 +30,7 @@ class AppUser extends Equatable {
     String? photoUrl,
     String? about,
     String? publicKey,
+    String? signPublicKey,
     DateTime? lastSeen,
   }) =>
       AppUser(
@@ -33,11 +38,12 @@ class AppUser extends Equatable {
         phone: phone,
         displayName: displayName ?? this.displayName,
         publicKey: publicKey ?? this.publicKey,
+        signPublicKey: signPublicKey ?? this.signPublicKey,
         photoUrl: photoUrl ?? this.photoUrl,
         about: about ?? this.about,
         lastSeen: lastSeen ?? this.lastSeen,
       );
 
   @override
-  List<Object?> get props => [uid, displayName, phone, publicKey, photoUrl, about, lastSeen];
+  List<Object?> get props => [uid, displayName, phone, publicKey, signPublicKey, photoUrl, about, lastSeen];
 }

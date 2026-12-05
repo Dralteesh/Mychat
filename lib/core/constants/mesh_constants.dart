@@ -7,4 +7,7 @@ class MeshConstants {
   static const maxRelayQueue = 500;
   static const relayExpiry = Duration(hours: 24);
   static const dedupeWindow = Duration(days: 3);
+
+  /// أقصى طول لنص مشفّر (base64) يُرسل عبر الـMesh؛ الأطول يذهب عبر الإنترنت فقط (حد الظرف 32KB).
+  static const maxCiphertextChars = 16 * 1024;
 }

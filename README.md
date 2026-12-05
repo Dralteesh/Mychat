@@ -13,7 +13,7 @@ flutter run
 ```
 
 ## الوثائق
-`docs/firestore_schema.md` · `docs/local_db_schema.md` · `docs/mesh_protocol.md` · `docs/roadmap.md`
+`docs/firestore_schema.md` · `docs/local_db_schema.md` · `docs/mesh_protocol.md` · `docs/roadmap.md` · `docs/groups.md`
 
 ## ملاحظات
 - أذونات Android 13+ وiOS تُضاف في المرحلة 6 (الاتصال القريب) و7 (المكالمات).
@@ -43,3 +43,11 @@ flutter run
 ## الاتصال القريب والمكالمات (دفعات أولى)
 - `lib/services/mesh/` و`lib/services/nearby/`: منطق الـMesh والنقل (التفاصيل وخطوات الدمج المتبقية في `docs/mesh_protocol.md`).
 - `lib/services/calls/`: آلة حالة المكالمة والمتحكم والتشوير عبر Firestore (انظر `docs/calls.md`). `flutter_webrtc` معطّل في `pubspec.yaml` حتى تنفيذ محرّك الوسائط.
+
+## توقيع ظروف الـMesh (المرحلة 6، الخطوة 1)
+- `lib/services/crypto/signing_key_service.dart` و`lib/services/mesh/ed25519_envelope_signer.dart`: توقيع Ed25519 ونشر مفتاح التحقق في `users/{uid}.signPublicKey`. انظر `docs/mesh_protocol.md`.
+- بعد النشر حدّث قواعد Firestore (`firestore.rules`) لأنها تتحقق من الحقل الجديد.
+
+## الإشعارات الدفعية (المرحلة 5، دفعة 5)
+- يُسجَّل رمز FCM لكل جهاز في `users/{uid}/devices/{id}` ويتجدد تلقائيًا. التفاصيل والمتبقي في `docs/push.md`.
+- `functions/`: مرسِل الإشعارات السحابي (Node 20) واختباراته `cd functions && npm test`. النشر وخطة Blaze في `docs/push.md`.

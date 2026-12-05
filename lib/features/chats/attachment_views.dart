@@ -37,6 +37,7 @@ class AttachmentView extends StatelessWidget {
       case MessageType.location:
         return _LocationAttachment(attachment);
       case MessageType.text:
+      case MessageType.call:
         return const SizedBox.shrink();
     }
   }

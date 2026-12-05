@@ -9,6 +9,7 @@ class Conversation extends Equatable {
     required this.id,
     required this.kind,
     required this.memberIds,
+    this.adminIds = const [],
     this.title,
     this.photoUrl,
     this.lastMessage,
@@ -22,6 +23,9 @@ class Conversation extends Equatable {
   final ConversationKind kind;
   final List<String> memberIds;
 
+  /// للمجموعات فقط.
+  final List<String> adminIds;
+
   /// للمجموعات فقط؛ في المحادثة الفردية يُشتق من المستخدم الآخر.
   final String? title;
   final String? photoUrl;
@@ -34,5 +38,5 @@ class Conversation extends Equatable {
   final DateTime? updatedAt;
 
   @override
-  List<Object?> get props => [id, kind, memberIds, title, photoUrl, lastMessage, unreadCount, draft, isMuted, updatedAt];
+  List<Object?> get props => [id, kind, memberIds, adminIds, title, photoUrl, lastMessage, unreadCount, draft, isMuted, updatedAt];
 }

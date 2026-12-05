@@ -4,18 +4,25 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../core/router/routes.dart';
+import '../../domain/entities/call.dart';
 import '../../domain/conversation_ids.dart';
+import '../../domain/entities/conversation.dart';
 import '../../domain/entities/message.dart';
 import '../../domain/entities/message_status.dart';
 import '../../domain/media_rules.dart';
 import '../../l10n/gen/app_localizations.dart';
 import '../../services/sync/chat_service.dart';
 import '../../services/sync/sync_engine.dart';
+import '../calls/call_providers.dart';
 import 'attachment_views.dart';
+import 'call_log_tile.dart';
 import 'chat_format.dart';
 import 'chat_providers.dart';
 import 'chats_screen.dart' show peerLabel;
+import '../push/push_providers.dart' show muteServiceProvider;
 import 'composer_actions.dart';
 import 'message_preview.dart';
 
@@ -233,6 +240,30 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     }
   }
 
+  /// الكتم يُكتب في السحابة (والحالة المحلية تتبعها)، فلا ننتظر الشبكة.
+  void _toggleMute(bool currentlyMuted) {
+    final service = ref.read(muteServiceProvider);
+    if (service == null) return;
+    final l = AppLocalizations.of(context);
+    unawaited(service.setMuted(widget.conversationId, !currentlyMuted).then((ok) {
+      if (!ok && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(l.errMute)));
+      }
+    }));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(currentlyMuted ? l.chatUnmuted : l.chatMuted)));
+  }
+
+  Future<void> _startCall(String peerId, CallType type) async {
+    final controller = ref.read(callControllerProvider);
+    if (controller == null) return;
+    final ok = await controller.startCall(peerId, type);
+    if (!ok && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppLocalizations.of(context).callFailed)));
+    }
+  }
+
   // ── البناء ──
 
   @override
@@ -240,14 +271,45 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
     final l = AppLocalizations.of(context);
     final me = ref.watch(myUidProvider) ?? '';
     final chats = ref.watch(chatServiceProvider);
-    final conv = ref.watch(conversationProvider(widget.conversationId)).valueOrNull;
-    final peerId = conv == null ? null : ConversationIds.otherMember(conv.memberIds, me);
-    final title = peerId == null ? '…' : peerLabel(ref.watch(userProvider(peerId)));
+    final conv = ref.watch(conversationLiveProvider(widget.conversationId)).valueOrNull;
+    final isGroup = conv?.kind == ConversationKind.group;
+    final peerId = (conv == null || isGroup) ? null : ConversationIds.otherMember(conv.memberIds, me);
+    final title = isGroup
+        ? ((conv!.title ?? '').isEmpty ? '…' : conv.title!)
+        : (peerId == null ? '…' : peerLabel(ref.watch(userProvider(peerId))));
     final messages = ref.watch(messagesProvider(widget.conversationId)).valueOrNull ?? const <Message>[];
     final byId = {for (final m in messages) m.id: m};
+    final canCall = peerId != null && ref.watch(callControllerProvider) != null;
 
     return Scaffold(
-      appBar: AppBar(title: Text(title)),
+      appBar: AppBar(
+        title: isGroup
+            ? InkWell(
+                onTap: () => context.push(Routes.groupInfoOf(widget.conversationId)),
+                child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Text(title)),
+              )
+            : Text(title),
+        actions: [
+          if (canCall)
+            IconButton(
+              tooltip: l.callStart,
+              icon: const Icon(Icons.call),
+              onPressed: () => _startCall(peerId!, CallType.audio),
+            ),
+          if (canCall)
+            IconButton(
+              tooltip: l.callStartVideo,
+              icon: const Icon(Icons.videocam),
+              onPressed: () => _startCall(peerId!, CallType.video),
+            ),
+          if (conv != null)
+            IconButton(
+              tooltip: conv.isMuted ? l.unmuteChat : l.muteChat,
+              icon: Icon(conv.isMuted ? Icons.notifications_off_outlined : Icons.notifications_none),
+              onPressed: () => _toggleMute(conv.isMuted),
+            ),
+        ],
+      ),
       body: Column(
         children: [
           Expanded(
@@ -262,6 +324,7 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
                       return _Bubble(
                         message: m,
                         mine: m.senderId == me,
+                        showSender: isGroup,
                         replied: m.replyToId == null ? null : byId[m.replyToId],
                         onRetry: m.status == MessageStatus.failed ? () => chats?.retry(m.id) : null,
                         onReply: () => setState(() => _replyTo = m),
@@ -379,10 +442,20 @@ class _ReplyBar extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message, required this.mine, required this.onReply, this.replied, this.onRetry});
+  const _Bubble({
+    required this.message,
+    required this.mine,
+    required this.onReply,
+    this.showSender = false,
+    this.replied,
+    this.onRetry,
+  });
 
   final Message message;
   final bool mine;
+
+  /// اسم المرسل فوق الرسالة (المجموعات، للواردة فقط).
+  final bool showSender;
   final Message? replied;
   final VoidCallback onReply;
   final VoidCallback? onRetry;
@@ -391,6 +464,7 @@ class _Bubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final scheme = Theme.of(context).colorScheme;
+    if (message.type == MessageType.call) return CallLogTile(message: message);
     final body = message.body;
     final undecryptable = body == null;
     final isText = message.type == MessageType.text;
@@ -410,6 +484,7 @@ class _Bubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
             children: [
+              if (showSender && !mine) _SenderName(message.senderId),
               if (replied != null) _Quote(replied!),
               if (!undecryptable && !isText)
                 for (final a in message.attachments)
@@ -431,6 +506,23 @@ class _Bubble extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SenderName extends ConsumerWidget {
+  const _SenderName(this.uid);
+
+  final String uid;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Text(
+        peerLabel(ref.watch(userProvider(uid))),
+        style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Theme.of(context).colorScheme.primary),
       ),
     );
   }

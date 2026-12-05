@@ -24,6 +24,7 @@ class ConversationsTable extends Table {
   TextColumn get id => text()();
   TextColumn get kind => text()(); // direct | group
   TextColumn get memberIds => text()(); // JSON array
+  TextColumn get adminIds => text().withDefault(const Constant('[]'))(); // JSON array (المجموعات)
   TextColumn get title => text().nullable()();
   TextColumn get photoUrl => text().nullable()();
   TextColumn get lastMessageId => text().nullable()();
@@ -117,6 +118,17 @@ class SeenMessagesTable extends Table {
   Set<Column> get primaryKey => {messageId};
 }
 
+/// آخر مفتاح تحقق Ed25519 معروف لكل مستخدم (base64)، للتحقق من ظروف الـMesh بلا إنترنت.
+class PeerSignKeysTable extends Table {
+  @override
+  String get tableName => 'peer_sign_keys';
+  TextColumn get uid => text()();
+  TextColumn get signKey => text()();
+  IntColumn get updatedAt => integer()();
+  @override
+  Set<Column> get primaryKey => {uid};
+}
+
 @DriftDatabase(tables: [
   UsersTable,
   ConversationsTable,
@@ -125,18 +137,23 @@ class SeenMessagesTable extends Table {
   DraftsTable,
   MeshRelayQueueTable,
   SeenMessagesTable,
+  PeerSignKeysTable,
 ])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
         onUpgrade: (m, from, to) async {
           // v2 (المرحلة 4): اسم الملف الأصلي للمرفقات.
           if (from < 2) await m.addColumn(attachmentsTable, attachmentsTable.fileName);
+          // v3 (المرحلة 5): مشرفو المجموعة.
+          if (from < 3) await m.addColumn(conversationsTable, conversationsTable.adminIds);
+          // v4 (المرحلة 6): مفاتيح التحقق من التوقيع للأقران.
+          if (from < 4) await m.createTable(peerSignKeysTable);
         },
         beforeOpen: (details) async => customStatement('PRAGMA foreign_keys = ON'),
       );

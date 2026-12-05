@@ -19,6 +19,7 @@ class FirestoreProfileRepository implements ProfileRepository {
       displayName: (d['displayName'] as String?) ?? '',
       phone: (d['phone'] as String?) ?? '',
       publicKey: (d['publicKey'] as String?) ?? '',
+      signPublicKey: (d['signPublicKey'] as String?) ?? '',
       photoUrl: d['photoUrl'] as String?,
       about: (d['about'] as String?) ?? '',
       lastSeen: (d['lastSeen'] as Timestamp?)?.toDate(),
@@ -33,10 +34,16 @@ class FirestoreProfileRepository implements ProfileRepository {
         'phone': user.phone,
         'about': user.about,
         'publicKey': user.publicKey,
+        if (user.signPublicKey.isNotEmpty) 'signPublicKey': user.signPublicKey,
         if (user.photoUrl != null) 'photoUrl': user.photoUrl,
         if (isNew) 'createdAt': FieldValue.serverTimestamp(),
       },
       SetOptions(merge: true),
     );
+  }
+
+  @override
+  Future<void> updateSignPublicKey(String uid, String signPublicKey) {
+    return _db.doc(FirestorePaths.user(uid)).set({'signPublicKey': signPublicKey}, SetOptions(merge: true));
   }
 }

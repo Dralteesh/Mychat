@@ -43,6 +43,9 @@ class _Repo implements ProfileRepository {
     saved = user;
     savedIsNew = isNew;
   }
+
+  @override
+  Future<void> updateSignPublicKey(String uid, String signPublicKey) async {}
 }
 
 class _Store implements KeyValueStore {

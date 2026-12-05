@@ -38,6 +38,14 @@ class MemorySignaling implements CallSignalingGateway {
   Future<void> updateState(String id, CallState state) async => _put(calls[id]!.copyWith(state: state));
 
   @override
+  Future<void> requestRestart(String id, int seq, String sdp) async =>
+      _put(calls[id]!.copyWith(restartSeq: seq, restartOfferSdp: sdp));
+
+  @override
+  Future<void> answerRestart(String id, int seq, String sdp) async =>
+      _put(calls[id]!.copyWith(restartAnswerSeq: seq, restartAnswerSdp: sdp));
+
+  @override
   Stream<CallSession?> watchCall(String id) => _cs(id).stream;
 
   @override
@@ -60,14 +68,37 @@ class FakeEngine implements CallEngine {
   final _conn = StreamController<EngineConnection>.broadcast(sync: true);
   bool closed = false;
   bool muted = false;
+  bool failOffer = false;
+  bool failAccept = false;
+  bool failRestart = false;
+  int restartOffers = 0;
+  final acceptedRestartOffers = <String>[];
 
   void emitCandidate(IceCandidateData c) => _cands.add(c);
   void emitConnection(EngineConnection c) => _conn.add(c);
 
   @override
-  Future<String> createOffer(CallType type) async => 'offer-${type.name}';
+  Future<String> createOffer(CallType type) async {
+    if (failOffer) throw Exception('mic');
+    return 'offer-${type.name}';
+  }
+
   @override
-  Future<String> acceptOffer(String offerSdp, CallType type) async => 'answer-for-$offerSdp';
+  Future<String> acceptOffer(String offerSdp, CallType type) async {
+    if (failAccept) throw Exception('mic');
+    return 'answer-for-$offerSdp';
+  }
+
+  @override
+  Future<String> createRestartOffer() async => 'restart-offer-${++restartOffers}';
+
+  @override
+  Future<String> acceptRestartOffer(String offerSdp) async {
+    if (failRestart) throw Exception('restart');
+    acceptedRestartOffers.add(offerSdp);
+    return 'restart-answer-for-$offerSdp';
+  }
+
   @override
   Future<void> setRemoteAnswer(String sdp) async => remoteAnswers.add(sdp);
   @override
@@ -96,8 +127,18 @@ void main() {
     aEngine = FakeEngine();
     bEngine = FakeEngine();
     a = CallController(
-        myUid: 'a', gateway: net, engine: aEngine, ringTimeout: const Duration(milliseconds: 80), idGenerator: () => 'c1');
-    b = CallController(myUid: 'b', gateway: net, engine: bEngine, ringTimeout: const Duration(milliseconds: 80));
+        myUid: 'a',
+        gateway: net,
+        engine: aEngine,
+        ringTimeout: const Duration(milliseconds: 80),
+        restartDelay: const Duration(milliseconds: 20),
+        idGenerator: () => 'c1');
+    b = CallController(
+        myUid: 'b',
+        gateway: net,
+        engine: bEngine,
+        ringTimeout: const Duration(milliseconds: 80),
+        restartDelay: const Duration(milliseconds: 20));
     net.incomingCalls('b').listen(b.onIncoming);
   });
 
@@ -139,6 +180,112 @@ void main() {
     expect(aEngine.closed && bEngine.closed, isTrue);
   });
 
+  test('انقطاع الوسائط بعد الاتصال: إعادة اتصال ثم عودة دون إنهاء المكالمة', () async {
+    await a.startCall('b', CallType.audio);
+    await pump();
+    await b.accept();
+    await pump();
+    aEngine.emitConnection(EngineConnection.connected);
+    expect(a.snapshot.reconnecting, isFalse);
+
+    aEngine.emitConnection(EngineConnection.disconnected);
+    expect(a.snapshot.phase, CallPhase.connected);
+    expect(a.snapshot.reconnecting, isTrue);
+
+    aEngine.emitConnection(EngineConnection.connected);
+    expect(a.snapshot.phase, CallPhase.connected);
+    expect(a.snapshot.reconnecting, isFalse);
+  });
+
+  test('الانقطاع قبل الاتصال لا يعدّ إعادة اتصال', () async {
+    await a.startCall('b', CallType.audio);
+    await pump();
+    await b.accept();
+    await pump();
+    aEngine.emitConnection(EngineConnection.disconnected);
+    expect(a.snapshot.phase, CallPhase.connecting);
+    expect(a.snapshot.reconnecting, isFalse);
+  });
+
+  test('الفشل بعد الانقطاع ينهي المكالمة ويصفّر إعادة الاتصال', () async {
+    await a.startCall('b', CallType.audio);
+    await pump();
+    await b.accept();
+    await pump();
+    aEngine.emitConnection(EngineConnection.connected);
+    aEngine.emitConnection(EngineConnection.disconnected);
+    aEngine.emitConnection(EngineConnection.failed);
+    expect(a.snapshot.phase, CallPhase.ended);
+    expect(a.snapshot.reason, CallEndReason.failed);
+    expect(a.snapshot.reconnecting, isFalse);
+  });
+
+  Future<void> connectBoth() async {
+    await a.startCall('b', CallType.audio);
+    await pump();
+    await b.accept();
+    await pump();
+    aEngine.emitConnection(EngineConnection.connected);
+    bEngine.emitConnection(EngineConnection.connected);
+  }
+
+  test('ICE restart: المتصل يرسل offer والمستقبِل يجيب والمتصل يطبّق الجواب', () async {
+    await connectBoth();
+    aEngine.emitConnection(EngineConnection.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+
+    final c = net.calls['c1']!;
+    expect(c.restartSeq, 1);
+    expect(c.restartOfferSdp, 'restart-offer-1');
+    expect(bEngine.acceptedRestartOffers, ['restart-offer-1']);
+    expect(c.restartAnswerSeq, 1);
+    expect(aEngine.remoteAnswers, contains('restart-answer-for-restart-offer-1'));
+    expect(a.snapshot.phase, CallPhase.connected);
+  });
+
+  test('عاد الاتصال قبل المهلة: لا restart', () async {
+    await connectBoth();
+    aEngine.emitConnection(EngineConnection.disconnected);
+    aEngine.emitConnection(EngineConnection.connected);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(aEngine.restartOffers, 0);
+    expect(net.calls['c1']!.restartSeq, 0);
+  });
+
+  test('المستقبِل لا يبادر بإعادة التفاوض عند انقطاعه', () async {
+    await connectBoth();
+    bEngine.emitConnection(EngineConnection.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(bEngine.restartOffers, 0);
+    expect(aEngine.restartOffers, 0);
+  });
+
+  test('المحاولات محدودة بـmaxIceRestarts إن لم يأتِ جواب', () async {
+    await connectBoth();
+    bEngine.failRestart = true;
+    aEngine.emitConnection(EngineConnection.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    expect(aEngine.restartOffers, 3);
+    expect(a.snapshot.phase, CallPhase.connected, reason: 'الحسم للمحرّك بعد مهلة ICE لا للمتحكم');
+  });
+
+  test('جواب متأخر لمحاولة سابقة لا يُطبَّق، وجواب الأحدث يُطبَّق مرة واحدة', () async {
+    await connectBoth();
+    bEngine.failRestart = true;
+    aEngine.emitConnection(EngineConnection.disconnected);
+    await Future<void>.delayed(const Duration(milliseconds: 40)); // محاولتان على الأقل
+    expect(aEngine.restartOffers, greaterThanOrEqualTo(1));
+
+    // جواب برقم قديم (0 < المعلّق) لا يُطبَّق
+    await net.answerRestart('c1', 99, 'stale-answer');
+    expect(aEngine.remoteAnswers, isNot(contains('stale-answer')));
+
+    final pending = aEngine.restartOffers;
+    await net.answerRestart('c1', pending, 'fresh-answer');
+    await net.answerRestart('c1', pending, 'fresh-answer'); // تكرار
+    expect(aEngine.remoteAnswers.where((x) => x == 'fresh-answer').length, 1);
+  });
+
   test('رفض المستقبِل', () async {
     await a.startCall('b', CallType.video);
     await pump();
@@ -161,12 +308,43 @@ void main() {
     await a.startCall('b', CallType.audio);
     await pump();
     final other = CallSession(
-        id: 'c2', callerId: 'z', calleeId: 'b', type: CallType.audio, state: CallState.ringing, createdAt: DateTime(2026), offerSdp: 'o');
+        id: 'c2', callerId: 'z', calleeId: 'b', type: CallType.audio, state: CallState.ringing, createdAt: DateTime.now(), offerSdp: 'o');
     net.calls['c2'] = other;
     net._cs('c2');
     await b.onIncoming(other);
     expect(net.calls['c2']!.state, CallState.rejected);
     expect(b.snapshot.session!.id, 'c1');
+  });
+
+  test('مكالمة واردة قديمة (ringing عالقة) لا ترنّ وتُعلَّم فائتة', () async {
+    final old = CallSession(
+        id: 'c3',
+        callerId: 'z',
+        calleeId: 'b',
+        type: CallType.audio,
+        state: CallState.ringing,
+        createdAt: DateTime.now().subtract(const Duration(hours: 2)),
+        offerSdp: 'o');
+    net.calls['c3'] = old;
+    net._cs('c3');
+    await b.onIncoming(old);
+    expect(b.snapshot.phase, CallPhase.idle);
+    expect(net.calls['c3']!.state, CallState.missed);
+  });
+
+  test('مكالمة واردة حديثة تُقبل رغم فرق ساعة بسيط', () async {
+    final fresh = CallSession(
+        id: 'c4',
+        callerId: 'z',
+        calleeId: 'b',
+        type: CallType.audio,
+        state: CallState.ringing,
+        createdAt: DateTime.now().subtract(const Duration(seconds: 5)),
+        offerSdp: 'o');
+    net.calls['c4'] = fresh;
+    net._cs('c4');
+    await b.onIncoming(fresh);
+    expect(b.snapshot.phase, CallPhase.incomingRinging);
   });
 
   test('لا اتصال بالنفس ولا مكالمتان معًا', () async {
@@ -191,5 +369,36 @@ void main() {
     await a.setMuted(true);
     expect(aEngine.muted, isTrue);
     expect(a.snapshot.muted, isTrue);
+  });
+
+  test('acknowledgeEnded يعيد idle بعد الانتهاء فقط', () async {
+    await a.startCall('b', CallType.audio);
+    await pump();
+    a.acknowledgeEnded();
+    expect(a.snapshot.phase, CallPhase.outgoingRinging);
+    await a.hangup();
+    await pump();
+    expect(a.snapshot.phase, CallPhase.ended);
+    a.acknowledgeEnded();
+    expect(a.snapshot.phase, CallPhase.idle);
+    expect(a.snapshot.session, isNull);
+  });
+
+  test('فشل المحرّك عند البدء (مثل رفض الميكروفون) لا يترك حالة عالقة', () async {
+    aEngine.failOffer = true;
+    expect(await a.startCall('b', CallType.audio), isFalse);
+    expect(a.snapshot.phase, CallPhase.idle);
+    expect(net.calls, isEmpty);
+  });
+
+  test('فشل المحرّك عند القبول يرفض المكالمة ويُبلغ المتصل', () async {
+    await a.startCall('b', CallType.audio);
+    await pump();
+    bEngine.failAccept = true;
+    await b.accept();
+    await pump();
+    expect(b.snapshot.reason, CallEndReason.failed);
+    expect(net.calls['c1']!.state, CallState.rejected);
+    expect(a.snapshot.reason, CallEndReason.rejected);
   });
 }

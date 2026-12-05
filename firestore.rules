@@ -8,6 +8,7 @@ service cloud.firestore {
     function validProfile(d) {
       return d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
           && d.publicKey is string && d.publicKey.size() > 0
+          && (!('signPublicKey' in d) || (d.signPublicKey is string && d.signPublicKey.size() == 44))
           && d.phone == request.auth.token.phone_number;
     }
 
@@ -18,28 +19,124 @@ service cloud.firestore {
       match /devices/{id} {
         allow read, write: if signedIn() && request.auth.uid == uid;
       }
+      // كتم المحادثات: وجود المستند يعني الكتم (يقرؤه المرسِل السحابي بصلاحيات المشرف).
+      match /muted/{cid} {
+        allow read, write: if signedIn() && request.auth.uid == uid;
+      }
+    }
+
+    function kindOf(d) { return d.get('kind', 'direct'); }
+
+    // محادثة فردية صالحة: عضوان مختلفان ومعرّف المحادثة uidA_uidB بأي ترتيب (انظر ConversationIds).
+    function validDirect(cid, d) {
+      return d.memberIds is list && d.memberIds.size() == 2
+          && d.memberIds[0] != d.memberIds[1]
+          && (cid == d.memberIds[0] + '_' + d.memberIds[1] || cid == d.memberIds[1] + '_' + d.memberIds[0]);
+    }
+
+    // الفردية: آخر رسالة وترتيبها فقط. الأعضاء قد يُعاد ترتيبهم (set merge من الطرفين) لكن لا تتغيّر مجموعتهم.
+    function validDirectUpdate(oldD, newD) {
+      return kindOf(newD) == 'direct'
+          && newD.diff(oldD).affectedKeys().hasOnly(['lastMessage', 'updatedAt', 'memberIds'])
+          && newD.memberIds.size() == oldD.memberIds.size()
+          && newD.memberIds.hasOnly(oldD.memberIds)
+          && oldD.memberIds.hasOnly(newD.memberIds);
+    }
+    function isAdmin(d) { return signedIn() && request.auth.uid in d.adminIds; }
+
+    // مجموعة صالحة: عنوان 1..40، 1..256 عضوًا، مشرف واحد على الأقل والمشرفون أعضاء.
+    function validGroup(d) {
+      return d.kind == 'group'
+          && d.title is string && d.title.size() >= 1 && d.title.size() <= 40
+          && d.memberIds is list && d.memberIds.size() >= 1 && d.memberIds.size() <= 256
+          && d.adminIds is list && d.adminIds.size() >= 1
+          && d.adminIds.hasOnly(d.memberIds);
+    }
+
+    // عضو غير مشرف يغادر فقط: يزيل نفسه ولا يغيّر شيئًا آخر.
+    function isSelfLeave(oldD, newD) {
+      return newD.diff(oldD).affectedKeys().hasOnly(['memberIds', 'updatedAt'])
+          && !(request.auth.uid in newD.memberIds)
+          && newD.memberIds.size() == oldD.memberIds.size() - 1
+          && newD.memberIds.hasOnly(oldD.memberIds);
+    }
+
+    // إيصالات التسليم والقراءة: كل عضو يكتب مفتاحه (uid) فقط ولا يلمس إيصالات غيره.
+    function ownReceiptsOnly(oldD, newD) {
+      return newD.get('deliveredTo', {}).diff(oldD.get('deliveredTo', {})).affectedKeys().hasOnly([request.auth.uid])
+          && newD.get('readBy', {}).diff(oldD.get('readBy', {})).affectedKeys().hasOnly([request.auth.uid]);
     }
 
     match /conversations/{cid} {
       allow read: if isMember(resource.data);
-      allow create: if isMember(request.resource.data);
-      allow update: if isMember(resource.data);
+      allow create: if isMember(request.resource.data)
+                    && ((kindOf(request.resource.data) == 'direct' && validDirect(cid, request.resource.data))
+                        || (validGroup(request.resource.data)
+                            && request.resource.data.createdBy == request.auth.uid
+                            && request.resource.data.adminIds == [request.auth.uid]));
+      allow update: if isMember(resource.data)
+                    && (kindOf(resource.data) == 'direct'
+                        ? validDirectUpdate(resource.data, request.resource.data)
+                        : (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['kind', 'createdBy'])
+                           && (
+                             // أي عضو: آخر رسالة وترتيب المحادثة فقط
+                             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastMessage', 'updatedAt'])
+                             // المشرف: أي تعديل صالح للمجموعة
+                             || (isAdmin(resource.data) && validGroup(request.resource.data))
+                             // العضو العادي: مغادرة نفسه
+                             || isSelfLeave(resource.data, request.resource.data))));
+      // حذف المجموعة: آخر عضو فقط.
+      allow delete: if isMember(resource.data) && kindOf(resource.data) == 'group' && resource.data.memberIds.size() == 1;
 
       match /messages/{mid} {
         allow read: if isMember(get(/databases/$(database)/documents/conversations/$(cid)).data);
         allow create: if isMember(get(/databases/$(database)/documents/conversations/$(cid)).data)
-                      && request.resource.data.senderId == request.auth.uid;
+                      && request.resource.data.senderId == request.auth.uid
+                      && request.resource.data.get('deliveredTo', {}).size() == 0
+                      && request.resource.data.get('readBy', {}).size() == 0;
         allow update: if isMember(get(/databases/$(database)/documents/conversations/$(cid)).data)
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredTo', 'readBy']);
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['deliveredTo', 'readBy'])
+                      && ownReceiptsOnly(resource.data, request.resource.data);
         allow delete: if false;
       }
     }
 
+    // المكالمات: الطرفان فقط. الإنشاء من المتصل بحالة ringing، والتعديل في حقول محددة وبدور كل طرف.
+    // صيغة المساواة الصريحة (لا in) كي تُقبل استعلامات where('calleeId' == uid) من قواعد القراءة.
+    function isCallParty(d) { return signedIn() && (d.callerId == request.auth.uid || d.calleeId == request.auth.uid); }
+    function callChanged(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(keys);
+    }
+
     match /calls/{callId} {
-      allow read, write: if signedIn()
-        && (request.auth.uid in [resource.data.callerId, resource.data.calleeId]
-            || request.resource.data.callerId == request.auth.uid);
-      match /{side}/{doc} { allow read, write: if signedIn(); }
+      allow read: if isCallParty(resource.data);
+      allow create: if signedIn()
+                    && request.resource.data.callerId == request.auth.uid
+                    && request.resource.data.calleeId is string
+                    && request.resource.data.calleeId != request.auth.uid
+                    && request.resource.data.type in ['audio', 'video']
+                    && request.resource.data.state == 'ringing'
+                    && request.resource.data.keys().hasOnly(['callerId', 'calleeId', 'type', 'state', 'offer', 'createdAt']);
+      allow update: if isCallParty(resource.data)
+                    && request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['state', 'answer', 'restartSeq', 'restartOffer', 'restartAnswerSeq', 'restartAnswer'])
+                    && request.resource.data.state in ['ringing', 'accepted', 'ended', 'rejected', 'missed']
+                    // الجواب وجواب إعادة التفاوض من المستقبِل فقط، وعرض إعادة التفاوض من المتصل فقط.
+                    && (!callChanged(['answer', 'restartAnswerSeq', 'restartAnswer']) || request.auth.uid == resource.data.calleeId)
+                    && (!callChanged(['restartSeq', 'restartOffer']) || request.auth.uid == resource.data.callerId);
+      allow delete: if false;
+
+      // مرشّحات ICE (callerCandidates / calleeCandidates): تكشف عناوين الأجهزة فلا يقرؤها إلا الطرفان.
+      // كل طرف يكتب مرشّحات جهته فقط، ولا تعديل بعد الكتابة.
+      match /{side}/{doc} {
+        allow read, delete: if isCallParty(get(/databases/$(database)/documents/calls/$(callId)).data);
+        allow create: if signedIn()
+                      && ((side == 'callerCandidates'
+                           && request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.callerId)
+                          || (side == 'calleeCandidates'
+                              && request.auth.uid == get(/databases/$(database)/documents/calls/$(callId)).data.calleeId));
+        allow update: if false;
+      }
     }
   }
 }

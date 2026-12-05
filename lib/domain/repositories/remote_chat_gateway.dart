@@ -9,6 +9,7 @@ class RemoteMessage {
     required this.nonce,
     required this.createdAt,
     this.replyToId,
+    this.keyEnvelopes = const {},
     this.deliveredTo = const {},
     this.readBy = const {},
   });
@@ -22,19 +23,32 @@ class RemoteMessage {
   final DateTime createdAt;
   final String? replyToId;
 
+  /// للمجموعات فقط: uid ← مفتاح الرسالة مغلَّفًا لذلك العضو (انظر GroupMessageCipher).
+  final Map<String, String> keyEnvelopes;
+
   /// معرّفات من استلموا / قرأوا.
   final Set<String> deliveredTo;
   final Set<String> readBy;
 }
 
 class RemoteConversation {
-  const RemoteConversation({required this.id, required this.kind, required this.memberIds});
+  const RemoteConversation({
+    required this.id,
+    required this.kind,
+    required this.memberIds,
+    this.adminIds = const [],
+    this.title,
+  });
 
   final String id;
 
   /// direct | group
   final String kind;
   final List<String> memberIds;
+
+  /// للمجموعات فقط.
+  final List<String> adminIds;
+  final String? title;
 }
 
 /// فشل دائم (صلاحيات/بيانات مرفوضة): لا فائدة من إعادة المحاولة.
@@ -53,7 +67,9 @@ abstract class RemoteChatGateway {
   Stream<List<RemoteMessage>> watchMessages(String conversationId);
 
   /// إرسال idempotent بمعرّف الرسالة. يرمي عند الفشل المؤقت، و[PermanentSendFailure] عند الدائم.
-  Future<void> sendMessage(RemoteMessage message, {required List<String> memberIds});
+  ///
+  /// [isGroup]: لا يُعاد كتابة بيانات المجموعة، يُحدَّث آخر رسالة وترتيب المحادثة فقط.
+  Future<void> sendMessage(RemoteMessage message, {required List<String> memberIds, bool isGroup = false});
 
   /// إشعار استلام/قراءة. قد لا يكتمل دون اتصال، فلا يُنتظر.
   Future<void> ack({

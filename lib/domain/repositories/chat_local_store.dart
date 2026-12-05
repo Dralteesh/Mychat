@@ -10,6 +10,9 @@ abstract class ChatLocalStore {
   Stream<List<Message>> watchMessages(String conversationId);
   Stream<AppUser?> watchUser(String uid);
 
+  /// سجلات المكالمات (رسائل `MessageType.call`) من كل المحادثات، الأحدث أولًا.
+  Stream<List<Message>> watchCallLogs({int limit = 200});
+
   Future<Conversation?> getConversation(String id);
 
   /// يُنشئ المحادثة إن لم توجد (ولا يغيّر الموجودة).
@@ -17,8 +20,15 @@ abstract class ChatLocalStore {
     required String id,
     required ConversationKind kind,
     required List<String> memberIds,
+    List<String> adminIds = const [],
     String? title,
   });
+
+  /// يحدّث عنوان المجموعة وأعضاءها ومشرفيها. لا يفعل شيئًا إن لم توجد المحادثة.
+  Future<void> updateGroupInfo(String id, {required String title, required List<String> memberIds, required List<String> adminIds});
+
+  /// يحذف المحادثة (مع رسائلها ومرفقاتها) محليًا.
+  Future<void> deleteConversation(String id);
 
   Future<AppUser?> getUser(String uid);
   Future<void> upsertUser(AppUser user);
@@ -42,4 +52,7 @@ abstract class ChatLocalStore {
 
   /// يجعل الرسائل الواردة غير المقروءة "مقروءة" ويصفّر العدّاد. يعيد معرّفاتها.
   Future<List<String>> markIncomingRead(String conversationId, String myUid, DateTime at);
+
+  /// يضبط حالة كتم محادثة محلية (يتبع السحابة، انظر MuteService).
+  Future<void> setMuted(String conversationId, bool muted);
 }
