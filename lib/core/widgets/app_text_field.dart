@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import '../theme/app_tokens.dart';
 import 'ui_strings.dart';
 
 /// حقل إدخال موحّد: تسمية، نص مساعد، خطأ، عدّاد أحرف اختياري، وزر مسح.

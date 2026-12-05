@@ -35,6 +35,9 @@ Widget _app(_RecordingStore store, List<Conversation> convs) => ProviderScope(
       ),
     );
 
+// SnackBar يحوي Dismissible داخليًا، فلا نبحث بالنوع بل بمفتاح عنصر المحادثة.
+const _convKey = ValueKey('conv-a_b');
+
 const _direct = Conversation(id: 'a_b', kind: ConversationKind.direct, memberIds: ['a', 'b']);
 
 void main() {
@@ -42,11 +45,11 @@ void main() {
     final store = _RecordingStore();
     await tester.pumpWidget(_app(store, const [_direct]));
     await tester.pumpAndSettle();
-    expect(find.byType(Dismissible), findsOneWidget);
+    expect(find.byKey(_convKey), findsOneWidget);
 
-    await tester.drag(find.byType(Dismissible), const Offset(-800, 0));
+    await tester.drag(find.byKey(_convKey), const Offset(-800, 0));
     await tester.pumpAndSettle();
-    expect(find.byType(Dismissible), findsNothing);
+    expect(find.byKey(_convKey), findsNothing);
     expect(find.text('Chat deleted from this device'), findsOneWidget);
     expect(store.deleted, isEmpty);
 
@@ -60,13 +63,13 @@ void main() {
     await tester.pumpWidget(_app(store, const [_direct]));
     await tester.pumpAndSettle();
 
-    await tester.drag(find.byType(Dismissible), const Offset(-800, 0));
+    await tester.drag(find.byKey(_convKey), const Offset(-800, 0));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Undo'));
     await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     expect(store.deleted, isEmpty);
-    expect(find.byType(Dismissible), findsOneWidget);
+    expect(find.byKey(_convKey), findsOneWidget);
   });
 
   testWidgets('المجموعات لا تُحذف بالسحب', (tester) async {

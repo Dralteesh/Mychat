@@ -210,7 +210,7 @@ class SyncEngine {
     }
 
     // دون إنترنت: لا ننتظر مهلة السحابة، نمرّ للـMesh مباشرة (تبقى pending).
-    final offline = _isOnline != null && !_isOnline!();
+    final offline = _isOnline != null && !_isOnline();
     if (offline && m.type == MessageType.text && _meshSend != null) {
       return await _viaMesh(m, peerId, payload) ? _Outcome.meshed : _Outcome.transient;
     }

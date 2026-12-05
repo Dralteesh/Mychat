@@ -1,4 +1,3 @@
-import '../entities/attachment.dart';
 import '../entities/conversation.dart';
 import '../entities/message.dart';
 import '../entities/message_status.dart';

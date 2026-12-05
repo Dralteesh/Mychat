@@ -11,7 +11,6 @@ import 'package:video_player/video_player.dart';
 
 import '../../core/widgets/ui_strings.dart';
 import '../../domain/entities/attachment.dart';
-import '../../domain/entities/message.dart';
 import '../../domain/entities/message_status.dart';
 import '../../domain/media_rules.dart';
 import '../../l10n/gen/app_localizations.dart';

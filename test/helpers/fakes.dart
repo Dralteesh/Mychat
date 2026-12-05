@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:typed_data';
 
-import 'package:mychat/domain/entities/attachment.dart';
 import 'package:mychat/domain/entities/conversation.dart';
 import 'package:mychat/domain/entities/message.dart';
 import 'package:mychat/domain/entities/message_status.dart';

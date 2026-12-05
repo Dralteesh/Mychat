@@ -348,13 +348,13 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
             IconButton(
               tooltip: l.callStart,
               icon: const Icon(Icons.call),
-              onPressed: () => _startCall(peerId!, CallType.audio),
+              onPressed: () => _startCall(peerId, CallType.audio),
             ),
           if (canCall)
             IconButton(
               tooltip: l.callStartVideo,
               icon: const Icon(Icons.videocam),
-              onPressed: () => _startCall(peerId!, CallType.video),
+              onPressed: () => _startCall(peerId, CallType.video),
             ),
           if (conv != null)
             IconButton(

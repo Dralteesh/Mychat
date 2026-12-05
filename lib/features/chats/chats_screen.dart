@@ -355,7 +355,7 @@ class _ConversationTile extends ConsumerWidget {
       ),
       subtitle: Row(
         children: [
-          if (mine) ...[StatusTicks(last!.status, size: 14, transport: last!.transport), const SizedBox(width: 4)],
+          if (mine) ...[StatusTicks(last.status, size: 14, transport: last.transport), const SizedBox(width: 4)],
           Expanded(
             child: hasDraft
                 ? Text.rich(

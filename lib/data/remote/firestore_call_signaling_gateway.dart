@@ -57,7 +57,7 @@ class FirestoreCallSignalingGateway implements CallSignalingGateway {
       .where('state', isEqualTo: CallState.ringing.name)
       .snapshots()
       .expand((q) => q.docChanges.where((c) => c.type == DocumentChangeType.added))
-      .map((c) => _fromDoc(c.doc.id, c.doc.data()! as Map<String, dynamic>));
+      .map((c) => _fromDoc(c.doc.id, c.doc.data()!));
 
   @override
   Future<void> deleteCandidates(String callId) async {

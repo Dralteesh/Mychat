@@ -144,7 +144,7 @@ void main() {
 
     test('فشل دائم في السحابة: failed ولا Mesh', () async {
       online = true;
-      remote.sendError = PermanentSendFailure('denied');
+      remote.sendError = const PermanentSendFailure('denied');
       await store.insertMessageIfAbsent(pending('m1', 1), incoming: false);
       await engine.flushOutbox();
       expect(meshed, isEmpty);

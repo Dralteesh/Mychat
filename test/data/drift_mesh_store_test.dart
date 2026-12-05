@@ -105,18 +105,15 @@ void main() {
   group('InMemoryMeshStore', () => meshStoreContract(() async => InMemoryMeshStore()));
 
   group('DriftMeshStore', () {
-    meshStoreContract(() async => DriftMeshStore(AppDatabase(NativeDatabase.memory())));
-
     late AppDatabase db;
-    late DriftMeshStore store;
-
-    setUp(() {
-      db = AppDatabase(NativeDatabase.memory());
-      store = DriftMeshStore(db);
-    });
+    // يُسجَّل قبل العقد ليُنشأ db قبل setUp الخاص به.
+    setUp(() => db = AppDatabase(NativeDatabase.memory()));
     tearDown(() => db.close());
 
+    meshStoreContract(() async => DriftMeshStore(db));
+
     test('صف تالف يُتخطّى ويُحذف دون تعطيل الباقي', () async {
+      final store = DriftMeshStore(db);
       await store.enqueue(_q(_msg('good'), 1), maxSize: 10);
       await db.into(db.meshRelayQueueTable).insert(
             MeshRelayQueueTableCompanion.insert(
@@ -136,7 +133,7 @@ void main() {
     });
 
     test('أعمدة الجدول تحمل dedupeKey والمستلم وttl', () async {
-      await store.enqueue(_q(_msg('m1', to: 'carol'), 1), maxSize: 10);
+      await DriftMeshStore(db).enqueue(_q(_msg('m1', to: 'carol'), 1), maxSize: 10);
       final row = await db.select(db.meshRelayQueueTable).getSingle();
       expect(row.messageId, 'msg:m1');
       expect(row.recipientId, 'carol');
@@ -144,7 +141,7 @@ void main() {
     });
 
     test('المشاهدات تبقى بين نسختين من المتجر على نفس القاعدة', () async {
-      await store.markSeen('msg:a', _t0);
+      await DriftMeshStore(db).markSeen('msg:a', _t0);
       expect(await DriftMeshStore(db).markSeen('msg:a', _t0), isFalse);
     });
   });
